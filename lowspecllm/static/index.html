@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <link rel="icon" href="data:,">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LowSpecLLM · 本地模型助手</title>
+<style>
+  :root {
+    --bg: #0b101b;
+    --card: #131b2e;
+    --card-2: #19233c;
+    --border: #283655;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --green: #10b981;
+    --green-bg: rgba(16, 185, 129, 0.14);
+    --cyan: #06b6d4;
+    --amber: #f59e0b;
+    --rose: #ef4444;
+    --sans: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: linear-gradient(180deg, #0f172a 0%, var(--bg) 100%);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  /* Top Navigation Bar */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px; background: rgba(11, 16, 27, 0.94);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 50; flex-wrap: wrap; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 11px;
+    background: linear-gradient(135deg, var(--green), var(--cyan));
+    color: #021814; font-weight: 900; font-size: 18px;
+    display: grid; place-items: center;
+  }
+  .brand h1 { margin: 0; font-size: 18px; }
+  .brand p { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+  .mode-switch {
+    display: inline-flex; background: #090d16; padding: 4px;
+    border-radius: 10px; border: 1px solid var(--border); gap: 4px;
+  }
+  .mode-btn {
+    border: none; background: transparent; color: var(--muted);
+    padding: 7px 15px; border-radius: 7px; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .mode-btn.active {
+    background: var(--green); color: #031c16;
+  }
+
+  .container { max-width: 1040px; margin: 0 auto; padding: 24px 20px 70px; }
+
+  /* Ready Banner */
+  .ready-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 14px;
+    background: linear-gradient(90deg, rgba(16,185,129,0.22), rgba(6,182,212,0.14));
+    border: 1px solid rgba(16,185,129,0.5); border-radius: 14px;
+    padding: 15px 20px; margin-bottom: 22px; flex-wrap: wrap;
+  }
+
+  /* Main Wizard Panel */
+  .wiz-pane { display: none; }
+  .wiz-pane.active { display: block; }
+
+  .big-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px 26px; margin-bottom: 18px;
+  }
+  .big-card h2 { margin: 0 0 6px; font-size: 20px; }
+  .big-card .subtitle { margin: 0 0 20px; font-size: 14px; color: var(--muted); }
+
+  /* Buttons */
+  button {
+    cursor: pointer; font-family: inherit; border: 1px solid var(--border);
+    background: var(--card-2); color: var(--text);
+    padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 700;
+    transition: all 0.15s ease;
+  }
+  button:hover { border-color: var(--cyan); }
+  button.btn-hero {
+    background: linear-gradient(135deg, #10b981, #0891b2);
+    color: #ffffff; border: none; padding: 14px 28px; font-size: 16px;
+    border-radius: 12px; box-shadow: 0 6px 20px rgba(16, 185, 129, 0.28);
+  }
+  button.btn-hero:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  button.btn-danger {
+    background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5;
+  }
+  button.btn-sm { padding: 7px 13px; font-size: 12.5px; border-radius: 8px; }
+
+  .action-banner {
+    background: var(--card-2); border: 1px solid var(--border); border-left: 5px solid var(--green);
+    border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .action-banner.warn { border-left-color: var(--amber); }
+
+  /* Clickable Model & Scenario Cards in Step 2 */
+  .choice-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin: 12px 0 20px;
+  }
+  .choice-card {
+    background: var(--card-2); border: 2px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; cursor: pointer; position: relative;
+    transition: all 0.15s ease;
+  }
+  .choice-card:hover { border-color: var(--cyan); }
+  .choice-card.selected {
+    border-color: var(--green); background: var(--green-bg);
+  }
+  .choice-card h4 { margin: 0 0 5px; font-size: 15px; word-break: break-all; }
+  .choice-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .fit-tag {
+    display: inline-block; font-size: 12px; font-weight: 700;
+    margin-top: 8px; padding: 2px 9px; border-radius: 6px;
+    background: rgba(16,185,129,0.16); color: var(--green);
+  }
+
+  .scenario-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0 22px; }
+  @media (max-width: 860px) {
+    .scenario-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Chat Window in Step 3 */
+  .chat-stream {
+    height: 390px; overflow-y: auto; background: #080c15;
+    border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 12px;
+  }
+  .bubble { margin-bottom: 13px; padding: 12px 15px; border-radius: 12px; max-width: 86%; font-size: 14px; }
+  .bubble.user { background: #1e293b; margin-left: auto; border: 1px solid #334155; }
+  .bubble.bot { background: #122033; border: 1px solid rgba(16,185,129,0.3); }
+  .quick-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip {
+    font-size: 12.5px; padding: 6px 12px; border-radius: 999px;
+    background: var(--card-2); border: 1px solid var(--border); color: #cbd5e1; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--green); color: #fff; }
+  .chat-input-row { display: flex; gap: 10px; }
+  .chat-input-row input {
+    flex: 1; background: #090e18; color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 15px; font-size: 14px;
+  }
+  .think-box {
+    background: rgba(99,102,241,0.12); border-left: 3px solid #6366f1;
+    padding: 8px 11px; font-size: 12.5px; color: var(--muted); margin-bottom: 8px; border-radius: 6px;
+  }
+  .tool-trace {
+    font-family: var(--mono); font-size: 11.5px; background: rgba(6,182,212,0.12);
+    border: 1px solid rgba(6,182,212,0.3); padding: 6px 10px; border-radius: 6px; margin-bottom: 8px; color: #a5f3fc;
+  }
+
+  /* Expert Mode Drawer */
+  #expertSection { display: none; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
+  input, select {
+    background: #090e18; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 11px; font-size: 13px; width: 100%;
+  }
+  pre {
+    background: #070a12; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; font-family: var(--mono); font-size: 12px; color: #a7f3d0;
+    white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow-y: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .toast {
+    position: fixed; bottom: 22px; right: 24px; background: #065f46; color: #ecfdf5;
+    border: 1px solid var(--green); padding: 11px 18px; border-radius: 10px;
+    font-size: 13.5px; font-weight: 600; z-index: 99; display: none;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+  }
+  [hidden] { display:none !important; }
+  :root { --bg:#0b1322; --card:#121f32; --card-2:#19293f; --border:#2a4059; --text:#f1f6ff;
+    --muted:#acbed4; --green:#68e1c3; --green-bg:#113837; --cyan:#79c7ee; --amber:#ffc77a; }
+  body { background:var(--bg); font-size:14px; overflow-wrap:anywhere; }
+  header { background:#0e1a2a; padding:14px max(20px,calc((100vw - 1050px) / 2)); }
+  .logo { background:var(--green); }
+  .brand small { font:12px var(--mono); color:var(--muted); }
+  .mode-switch { background:#0b1422; }
+  .mode-btn.active { background:#1b3d42; color:var(--green); }
+  .container { max-width:1090px; padding-top:26px; }
+  button:focus-visible, summary:focus-visible, a:focus-visible { outline:3px solid var(--cyan); outline-offset:3px; }
+  button:disabled { cursor:default; transform:none; filter:none; opacity:.6; }
+  button.primary,button.btn-hero { background:var(--green); color:#082e2a; padding:12px 21px; border-radius:9px; border:0; font-weight:800; font-size:15px; box-shadow:none; }
+  button.primary:enabled:hover { background:#8feeda; }
+  button.link,#morePlans { background:transparent; color:var(--cyan); border:0; font-size:13px; padding:4px 6px; }
+  button.link:hover,#morePlans:hover { text-decoration:underline; }
+  .heading,.actions,.footnav { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .heading { justify-content:space-between; }
+  .footnav { justify-content:center; color:var(--muted); font-size:13px; margin-top:18px; gap:3px; }
+  .heading h2 { font-size:clamp(22px,2vw,27px); margin:0; letter-spacing:.02em; }
+  .heading h3 { font-size:17px; margin:0; }
+  .heading p { color:var(--muted); margin:3px 0 0; }
+  .machine { display:grid; grid-template-columns:1.8fr 1.95fr 0.85fr 0.85fr; gap:10px; padding:14px 16px; margin:18px 0;
+    border:1px solid var(--border); background:#101d2e; border-radius:12px; }
+  .machine>div { padding-left:16px; border-left:1px solid var(--border); } .machine>div:first-child { padding:0; border:0; }
+  .machine span { display:block; color:var(--muted); font-size:12px; margin-bottom:4px; }
+  .machine b { color:#dae6f3; display:block; font-size:13px; font-weight:600; }
+  #planGrid { display:grid; gap:14px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #planGrid:empty[aria-busy=true] { display:block; border-radius:14px; margin:20px 0; min-height:170px; background:linear-gradient(110deg,#142135,#1b2c40,#142135); }
+  #morePlans { display:block; margin:10px auto 0; }
+  .plan { display:flex; flex-direction:column; gap:8px; border-radius:14px; background:var(--card); padding:18px; text-align:left;
+    line-height:1.55; font-weight:400; border:1px solid var(--border); }
+  .plan:enabled:hover { background:#172940; }
+  .plan[aria-pressed=true],.plan[aria-pressed=true]:hover { background:linear-gradient(125deg,#113838,#142e36); border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green); }
+  .plan:disabled { opacity:1; }
+  .plan .heading { width:100%; gap:6px; }
+  .plan-title { font-size:18px; font-weight:700; display:flex; gap:9px; align-items:center; }
+  .plan-title:before { content:""; display:block; border-radius:50%; width:14px; height:14px; border:2px solid #627991; }
+  .plan[aria-pressed=true] .plan-title:before { background:var(--green); box-shadow:inset 0 0 0 3px #103231; border-color:var(--green); }
+  .plan .model { font:13px var(--mono); line-height:1.45; color:var(--cyan); }
+  .plan .badge { color:#75e3c9; background:#1c4945; border-radius:6px; padding:2px 8px; font-size:12px; font-weight:bold; }
+  .plan .caveat { color:var(--muted); font-size:13px; }
+  .plan .cost { width:100%; margin-top:auto; padding-top:10px; border-top:1px solid #accce32a; color:#dcebf7; font-size:13px; }
+  .plan .unavailable,#guardStatus:not(:empty),#jobError { color:var(--amber); font-size:13px; }
+  .install { border-radius:14px; background:var(--card); border:1px solid var(--border); padding:17px 20px; margin-top:14px; }
+  #sourceInfo,#jobFile,#transfer,#alreadyRunningDetail { font-size:12.5px; color:var(--muted); }
+  #sourceInfo { margin-top:10px; }
+  summary { cursor:pointer; }
+  a { color:var(--cyan); }
+  #sourceContent { margin:5px 0 0; }
+  #download,#jobError,#jobResult,#guardStatus:not(:empty) { margin:10px 0; padding:10px 14px; background:#0b1627; border-radius:9px; }
+  #jobMessage,#jobResult { color:var(--green); }
+  #percent { font:bold 14px var(--mono); }
+  #meter { width:100%; height:8px; border:0; display:block; border-radius:4px; overflow:hidden; accent-color:var(--green); margin:11px 0; }
+  #meter::-webkit-progress-bar { background:#2b405a; } #meter::-webkit-progress-value { background:var(--green); }
+  .ready-banner { background:#103134; margin-bottom:18px; padding:12px 18px; }
+  .chat-stream { height:clamp(220px,40vh,560px); }
+  #inpChatMsg { min-width:0; }
+  .bubble { overflow-wrap:anywhere; }
+  .toast { max-width:min(560px,90vw); }
+  .grid-2>div { min-width:0; }
+  @media (max-width:850px) {
+    header { position:static; }
+    #planGrid { gap:9px; }
+    .plan { padding:14px; }
+    .machine { grid-template-columns:1fr 1fr; }
+    .machine>div:nth-child(odd) { border:0; padding:0; }
+  }
+  @media (max-width:710px) {
+    .container { padding:18px 14px 45px; }
+    header { padding:12px 14px; }
+    .mode-switch { width:100%; gap:0; }
+    .mode-btn { flex:auto; padding:8px 4px; }
+    #planGrid,.choice-grid { grid-template-columns:minmax(0,1fr); }
+    .machine { margin:13px 0; padding:11px 13px; }
+    .plan { gap:6px; }
+    .big-card,.install { padding:14px; }
+    .plan .cost { padding-top:6px; }
+    .heading>div:first-child { flex:1; }
+    .install .actions,.install .actions button { width:100%; }
+    .chat-input-row button { max-width:90px; flex-shrink:0; }
+  }
+  @media (prefers-reduced-motion:reduce) { * { transition:none!important; scroll-behavior:auto!important; } }
+
+#planGrid.library { grid-template-columns:1fr; gap:8px; }
+  .library .plan { display:grid; grid-template-columns:1.2fr 1.5fr 1fr; align-items:center; gap:12px; padding:16px 19px; }
+  .library .plan .cost { margin:0; padding:0; border:none; justify-content:flex-end; }
+  .library .plan .heading { justify-content:flex-start; }
+  .library .plan .cost.heading { justify-content:flex-end; }
+  .library .plan-title { font-size:16px; }
+  .library .plan .model { color:var(--text); }
+  .library .plan .benefit,.library .plan .caveat { display:none; }
+  #emptyLibrary { padding:35px 20px; display:grid; justify-items:center; gap:10px; border-radius:14px; border:1px dashed #436280; background:#101d2e; text-align:center; }
+  #emptyLibrary h3,#emptyLibrary p { margin:0; }
+  #emptyLibrary p,.hint,#prefsStatus { font-size:13px; color:var(--muted); }
+  #prefsStatus[data-error="true"] { color:var(--amber); }
+  .prefs { display:grid; gap:16px; }
+  .prefs fieldset { min-width:0; margin:0; padding:0; border:none; display:grid; gap:16px; }
+  .prefs .big-card { margin:0; padding:18px 22px; }
+  .prefs h3 { margin:0 0 12px; font-size:16px; }
+  .prefs label { display:grid; gap:6px; margin:0; font-size:14px; font-weight:600; min-width:0; }
+  .prefs input,.prefs select { height:42px; font:14px var(--sans); min-width:0; }
+  .prefs label .hint { font-weight:400; }
+  .prefs .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .prefs .row input { flex:1; min-width:180px; }
+  .prefs .hint { margin:6px 0 0; }
+  .prefs .path { margin-top:12px; font:13px/1.7 var(--mono); color:var(--muted); }
+  .prefs .path span { color:#dbe8f2; user-select:all; }
+  #transferTab { font-size:12px; color:var(--green); }
+  .plan:disabled[aria-pressed=false] .plan-title:before { opacity:.5; }
+  #sourceSummary { line-height:1.8; }
+  @media (max-width:850px) {
+    .library .plan { grid-template-columns:1fr 1.2fr; }
+    .library .plan .cost.heading { grid-column:1/-1; justify-content:space-between; }
+  }
+  @media (max-width:710px) {
+    .library .plan { display:flex; align-items:flex-start; gap:5px; padding:14px; }
+    .prefs .big-card { padding:15px; }
+    .prefs .row input { flex-basis:100%; }
+    .prefs .actions { width:100%; }
+    .prefs .actions button { flex:1; }
+    .mode-switch { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); }
+    .mode-btn { font-size:12.5px; white-space:nowrap; }
+    #transferTab { display:none; }
+    .toast { left:14px; right:14px; max-width:100%; }
+  }
+  @media (max-width:400px) { .mode-switch { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></div>
+    <div><h1>LowSpecLLM <small>0.5</small></h1><p id="topStatusLine" role="status">正在连接本机服务…</p></div>
+  </div>
+  <nav class="mode-switch" aria-label="工作区">
+    <button class="mode-btn" id="stTab4" onclick="goStep(4)">启动</button>
+    <button class="mode-btn active" id="stTab0" onclick="goStep(0)">下载<span id="transferTab" aria-hidden="true"></span></button>
+    <button class="mode-btn" id="stTab5" onclick="goStep(5)">设置</button>
+    <button class="mode-btn" id="stTab1" onclick="goStep(1)">本机模型</button>
+    <button class="mode-btn" id="stTab2" onclick="goStep(2)">对话</button>
+    <button class="mode-btn" id="btnModeExpert" onclick="goStep(3)">高级</button>
+  </nav>
+</header>
+<div class="container">
+  <div class="ready-banner" id="alreadyRunningBanner">
+    <div><strong id="activeLabel">模型服务已就绪</strong><div id="alreadyRunningDetail"></div></div>
+    <div class="actions">
+      <button class="btn-sm" id="stopActive" onclick="stopModelSimple()">停止模型</button>
+      <button class="primary" id="openActive" onclick="goStep(2)">开始对话 →</button>
+    </div>
+  </div>
+  <div id="guardStatus" role="status"></div>
+  <div id="simpleSection">
+    <div class="wiz-pane active" id="wizPane0">
+      <section class="heading">
+        <div><h2 id="plansHeading">选择适合这台电脑的方案</h2>
+          <p id="scanNote" role="status">正在本机检测显卡、处理器、内存和磁盘空间…</p>
+        </div>
+        <button class="btn-sm" id="refreshPlans" onclick="loadPlans(true)">重新检测</button>
+      </section>
+      <div id="machine" class="machine" hidden>
+        <div><span>处理器</span><b id="hwCpu">—</b></div>
+        <div><span>显卡</span><b id="hwGpu">—</b></div>
+        <div><span>物理内存</span><b id="hwRam">—</b></div>
+        <div><span>磁盘可用</span><b id="hwDisk">—</b></div>
+      </div>
+      <section id="emptyLibrary" hidden>
+        <h3>还没有下载模型</h3>
+        <p>下载页会根据这台电脑的可用内存和显卡推荐合适的模型。</p>
+        <button class="primary" onclick="goStep(0)">查看下载方案 →</button>
+      </section>
+      <div id="planGrid" role="group" aria-label="部署方案" aria-busy="true"></div>
+      <button id="morePlans" onclick="showAll=!showAll; drawPlans()" hidden></button>
+      <section class="install" id="installBox" hidden>
+        <div class="heading">
+          <div style="flex:1;min-width:200px">
+            <h3 id="choiceName"></h3>
+            <p id="choiceReason"></p>
+          </div>
+          <div class="actions">
+            <button id="downloadOnly" onclick="deployPlan(false,true)" disabled>仅下载</button>
+            <button id="deploy" class="primary" onclick="deployPlan(false)" disabled>下载并启动</button>
+            <button id="cancelDeploy" class="btn-danger" onclick="deployPlan(true)" hidden>取消下载</button>
+          </div>
+        </div>
+        <div id="download" hidden>
+          <div class="heading"><b id="jobMessage" role="status"></b><span id="percent"></span></div>
+          <progress id="meter" max="100" aria-label="下载进度"></progress>
+          <div class="heading"><span id="jobFile"></span><span id="transfer"></span></div>
+        </div>
+        <div id="jobError" role="alert" hidden></div>
+        <p id="jobResult" role="status" hidden></p>
+        <details id="sourceInfo">
+          <summary id="sourceSummary">查看来源和许可</summary>
+          <p id="sourceContent"><a id="sourceUrl" target="_blank" rel="noopener noreferrer">模型文件</a> · <a href="https://github.com/ggml-org/llama.cpp/releases/tag/b13689" target="_blank" rel="noopener noreferrer">推理引擎</a></p>
+        </details>
+      </section>
+      <div class="footnav"><span>已有模型或本机服务？</span><button class="link" onclick="goStep(1)">手动选择或连接 →</button></div>
+    </div>
+
+<div class="wiz-pane" id="wizPane5">
+      <form id="prefs" class="prefs">
+        <div class="heading">
+          <div><h2>启动器设置</h2><p>保存后会重新评估下载方案。运行参数在下次启动时生效。</p></div>
+        </div>
+        <fieldset id="prefsFields" disabled>
+          <section class="big-card">
+            <h3>运行方式</h3>
+            <div class="grid-2">
+              <label>计算设备
+                <select id="enginePreference">
+                  <option value="auto">自动选择 · 优先使用合适的独显</option>
+                  <option value="cpu">仅使用 CPU</option>
+                </select>
+                <span class="hint">没有合适的独显时会使用 CPU。遇到驱动问题也可手动切换。</span>
+              </label>
+              <label>上下文上限
+                <select id="contextLimit">
+                  <option value="0">自动选择</option>
+                  <option value="2048">2K · 节省内存</option>
+                  <option value="4096">4K · 日常问答</option>
+                  <option value="8192">8K · 较长对话</option>
+                </select>
+                <span class="hint">上限越高，保留的对话越长。内存不足时会自动缩短。</span>
+              </label>
+              <label>空闲休眠时间（秒）
+                <input id="idleSeconds" type="number" min="0" max="65535" required inputmode="numeric">
+                <span class="hint">默认 600 秒。填 0 可关闭休眠，保持模型常驻。</span>
+              </label>
+              <label>推理服务端口
+                <input id="backendPort" type="number" min="1" max="65535" required inputmode="numeric">
+                <span class="hint">默认 8180。使用下载的模型时，端口占用会自动避开。</span>
+              </label>
+            </div>
+          </section>
+          <section class="big-card">
+            <h3><label for="modelDir">模型存储目录</label></h3>
+            <div class="row">
+              <input id="modelDir" type="text" autocomplete="off" placeholder="留空使用默认目录，或输入已有文件夹的完整路径">
+              <button type="button" id="pickFolder" onclick="window.pickFolder()">选择文件夹</button>
+              <button type="button" class="link" onclick="resetFolder()">使用默认目录</button>
+            </div>
+            <p class="hint">选择本机已有的可写文件夹。更换目录不会搬移或删除旧模型，切回原目录即可再次使用。</p>
+            <details class="path">
+              <summary>查看当前存储位置</summary>
+              <div>模型文件　<span id="modelsPath"></span></div>
+              <div>下载缓存　<span id="cachePath"></span></div>
+            </details>
+          </section>
+        </fieldset>
+        <div class="heading">
+          <span id="prefsStatus" role="status">正在读取本机设置…</span>
+          <div class="actions"><button type="button" id="undoPrefs" onclick="renderPrefs()">放弃更改</button>
+            <button type="submit" id="savePrefs" class="primary" disabled>保存设置</button></div>
+        </div>
+      </form>
+    </div>
+    <div class="wiz-pane" id="wizPane1">
+      <div class="big-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h2>使用本机已有的模型</h2>
+            <p class="subtitle" style="margin-bottom:8px">系统已自动扫描你电脑常见目录里的模型和运行引擎，无需手动敲任何命令参数。</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn-sm" onclick="pickExtraGguf()">📁 手动找其他 .gguf 模型</button>
+            <button class="btn-sm" onclick="bootstrapWizard(true)">🔄 重新自动扫描电脑</button>
+          </div>
+        </div>
+
+        <!-- 2A: Model Cards -->
+        <div style="font-size:14.5px;font-weight:800;margin-top:10px">① 选择你要运行的大模型：</div>
+        <div class="choice-grid" id="modelCardsGrid"></div>
+
+        <!-- Engine status line (quiet & automatic unless missing!) -->
+        <div id="engineAutoBar" style="background:var(--card-2);border:1px solid var(--border);border-radius:10px;padding:11px 15px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;font-size:13px">
+          <span id="engineAutoText">正在自动匹配本机推理引擎...</span>
+          <button class="btn-sm" onclick="pickEngineSimple()">⚙ 更换/指定引擎程序 (.exe)</button>
+        </div>
+
+        <details style="margin:0 0 20px;padding:14px;border:1px solid var(--border);border-radius:12px" id="setupPanel">
+          <summary style="cursor:pointer;font-weight:700;color:var(--cyan)">连接本机服务</summary>
+          <p>输入 Ollama、LM Studio 或其他本机服务提供的地址。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input id="localEndpoint" list="localChoices" aria-label="本机上游地址" style="min-width:210px;flex:1" placeholder="http://127.0.0.1:8180">
+            <datalist id="localChoices"></datalist>
+            <button class="btn-sm" onclick="connectLocal()">连接本机服务</button>
+          </div>
+        </details>
+
+        <!-- 2B: 3 Plain-Chinese Scenario Cards -->
+        <div style="font-size:14.5px;font-weight:800">② 选择运行模式（系统会自动帮你配好所有底层参数）：</div>
+        <div class="scenario-grid" id="scenarioGrid">
+          <div class="choice-card" data-sc="fast" onclick="selectScenario('fast')">
+            <h4>🚀 日常极速问答</h4>
+            <p>响应最快、最省显存，适合平时聊天、写文章、翻译与短代码。</p>
+          </div>
+          <div class="choice-card selected" data-sc="productivity" onclick="selectScenario('productivity')">
+            <h4>📚 超长文档生产力（推荐）</h4>
+            <p>根据显存、内存和模型上限选择窗口，支持文本检索。</p>
+          </div>
+          <div class="choice-card" data-sc="eco" onclick="selectScenario('eco')">
+            <h4>🛡 省内存后台共生</h4>
+            <p>多留显存和内存给浏览器、办公软件或游戏，减少资源竞争。</p>
+          </div>
+        </div>
+
+        <!-- 2C: Launch Action Box -->
+        <div class="action-banner" id="launchActionBox">
+          <div>
+            <div style="font-size:16px;font-weight:800" id="launchStatusTitle">准备就绪：点击右侧按钮即可启动大模型</div>
+            <div style="font-size:13px;color:var(--muted)" id="launchStatusSub">智能方案计算中...</div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn-hero" id="btnBigStart" onclick="quickStartModel()">▶ 一键启动本地大模型</button>
+            <button class="btn-danger" id="btnBigStop" style="display:none" onclick="stopModelSimple()">⏹ 停止模型（释放显存）</button>
+            <button id="btnGoChatAfterStart" style="display:none;background:var(--cyan);color:#02181d;border:none" onclick="goStep(2)">💬 开始对话 →</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;margin-top:8px">
+          <button class="btn-sm" onclick="goStep(0)">← 查看部署方案</button>
+          <button class="btn-sm" onclick="goStep(2)">打开对话 →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 3: CHAT & CONNECT -->
+    <div class="wiz-pane" id="wizPane2">
+      <div class="big-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <h2>本地对话</h2>
+            <p class="subtitle" style="margin-bottom:4px" id="step3StatusNote">在下方输入框打字按回车即可对话，也可点快捷问题一键体验。</p>
+          </div>
+          <button class="btn-sm" onclick="clearSimpleChat()">🗑 清空聊天记录</button>
+        </div>
+
+        <div class="quick-chips">
+          <span class="chip" onclick="quickAsk('你好！请用两句话简单介绍一下你自己。')">💡 测测响应速度：打个招呼</span>
+          <span class="chip" onclick="quickAsk('请调用工具帮我查一下我现在这台电脑还剩多少显存和内存？')">📊 测测本地工具：查询我电脑当前剩余显存</span>
+          <span class="chip" onclick="quickAsk('请调用数学工具精确计算 sqrt(19800) + 512 / 8 等于多少？')">🧮 测测精准计算：调用计算器算公式</span>
+        </div>
+
+        <div class="chat-stream" id="chatBox">
+          <div class="bubble bot">
+            你好，今天想聊些什么？<br/>
+            <span style="font-size:12.5px;color:var(--muted)">试试让模型起草一封邮件，或者选一份文档并提出问题。</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0">
+          <label style="margin:0">查文档 <input type="file" id="docFile" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.py,.cs,.js,.csv,.json,.log,.cpp,.html" onchange="attachFile(this)"></label>
+          <button class="btn-sm" onclick="removeFile()">移除文档</button>
+          <span id="docState" role="status" style="font-size:12px;color:var(--muted)">UTF-8 文本、代码或 Windows OCR（PDF / 图片 ≤ 10 MiB，最多 120 页）</span>
+        </div>
+        <div class="chat-input-row">
+          <input id="inpChatMsg" placeholder="在这里输入你想问大模型的问题，按回车键发送..." onkeydown="if(event.key==='Enter' &amp;&amp; !event.isComposing)sendPlaygroundChat()" />
+          <button class="btn-hero" style="padding:12px 24px" onclick="sendPlaygroundChat()">发送</button>
+        </div>
+      </div>
+
+      <!-- Connect External Apps Simple Card -->
+      <div class="big-card" style="padding:18px 24px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <div>
+            <strong style="font-size:15px">🔌 想连接支持 OpenAI Chat Completions 的软件？</strong>
+            <div style="font-size:13px;color:var(--muted)">把该软件设置里的「OpenAI API 地址」填为 <code id="apiAddress" style="color:var(--green);font-size:13.5px"></code>（API Key 随便填任意字符即可）。</div>
+          </div>
+          <button onclick="copyApiUrl()">📋 一键复制 API 接口地址</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= OPTIONAL EXPERT DASHBOARD MODE ================= -->
+  <div id="expertSection">
+    <div class="big-card">
+      <h2>高级面板</h2>
+      <details class="action-banner" style="display:block;margin-top:15px">
+        <summary>核显分流（可选）</summary>
+        <p id="s1AdviceTitle">正在检测…</p>
+        <p id="s1AdviceDesc"></p>
+        <button class="btn-sm" id="btnOneClickIgpu" style="display:none" onclick="oneClickOptimizeIgpu()">调整这些程序的显卡偏好</button>
+        <button class="btn-sm" id="btnRestoreIgpu" style="display:none" onclick="restoreIgpuSimple()">还原显卡偏好</button>
+      </details>
+      <div class="grid-2" style="margin-top:14px">
+        <div>
+          <label>实时显存与提交内存读数</label>
+          <pre id="expTelemetryBox">加载中...</pre>
+          <label>自动生成的底层启动命令 (PowerShell)</label>
+          <pre id="expCmdBox">请在「本机模型」选择文件。</pre>
+          <label>llama-swap 配置片段</label>
+          <pre id="expYamlBox">--</pre>
+        </div>
+        <div>
+          <label>Quant-Armor 防崩网关实时统计与离线自检</label>
+          <div style="display:flex;gap:8px;margin:6px 0 10px;flex-wrap:wrap">
+            <button class="btn-sm" onclick="runArmorSelfTest()">⚡ 运行离线破损 XML 自愈演示</button>
+            <button class="btn-sm" onclick="runAutotuneExpert()">✨ 生成全档位帕累托寻优表</button>
+            <button class="btn-sm" onclick="runBenchExpert()">🚀 运行三维生产力真题压测</button>
+            <button class="btn-sm" onclick="exportRecipeExpert()">📤 导出本机脱敏配方 JSON</button>
+          </div>
+          <pre id="expActionOut">点击上方任意专家工具按钮查看详细底层数据...</pre>
+          <label>托管推理引擎底层控制台输出日志</label>
+          <pre id="expEngineLogs">暂无托管子进程日志</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toastBox"></div>
+
+<script>
+let BOOT = null;
+let SELECTED_GGUF = '';
+let SELECTED_PRESET = 'qwen4-35b-a3b-iq4xs';
+let SELECTED_ENGINE_EXE = '';
+let SELECTED_SCENARIO = 'productivity';
+let CHAT_HISTORY = [];
+let DOCUMENT_TEXT = '', sending = false, previewNumber = 0;
+async function attachFile(input) {
+  const f = input.files[0];
+  DOCUMENT_TEXT = '';
+  if (!f) return;
+  try {
+    let text;
+    if (/\.(pdf|png|jpe?g)$/i.test(f.name)) {
+      if(f.size > 10 * 1024 * 1024) throw Error('OCR 文件不能超过 10 MiB');
+      document.getElementById('docState').textContent = '正在本机识别文件，请稍候…';
+      const data = await new Promise((resolve,reject)=>{
+        const r = new FileReader();
+        r.onload = () => resolve(r.result.split(',')[1]);
+        r.onerror = () => reject(Error('文件读取失败'));
+        r.readAsDataURL(f);
+      });
+      const out = await (await fetch('/api/document/ocr', {method:'POST',body:JSON.stringify({data})})).json();
+      if(out.error) throw Error(out.error);
+      text = out.text;
+    } else {
+      if (f.size > 8000000) throw Error('文件过大');
+      text = new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
+    }
+    if(input.files[0] !== f) return;
+    if (!text || text.length > 2000000 || text.includes('\0')) throw Error('请选择不超过 200 万字符的 UTF-8 文本');
+    DOCUMENT_TEXT = text;
+    document.getElementById('docState').textContent = f.name + ' · 单轮检索，关闭工具调用';
+  } catch(e) { removeFile(); toast(e.message); }
+}
+function removeFile(){
+  DOCUMENT_TEXT = '';
+  document.getElementById('docFile').value = '';
+  document.getElementById('docState').textContent = '未附加文档';
+}
+async function connectLocal() {
+  const upstream_url = document.getElementById('localEndpoint').value;
+  const d = await (await fetch('/api/backend/config', {method:'POST',body:JSON.stringify({upstream_url})})).json();
+  if(d.error) return toast(d.error);
+  await pollTelemetryLoop();
+  toast('已设置本机推理地址，在线状态见顶栏');
+}
+const $ = id => document.getElementById(id);
+const put = (id,value) => { $(id).textContent = value || ''; };
+const busy = s => ['preparing','downloading','starting'].includes(s.phase);
+const bytes = n => n >= 1e9 ? +(n/1e9).toFixed(2)+' GB' : n >= 1e6 ? +(n/1e6).toFixed(1)+' MB' : Math.ceil(n/1000)+' KB';
+const engineName = p => p.engine === 'vulkan' ? '显卡加速 · Vulkan' : '处理器 · CPU';
+const contextSize = p => +(p.context_tokens/1024).toFixed(1)+'K';
+const currentPlan = () => plans.find(p => p.id === selection);
+let plans = [], selection = '', showAll = false, scanning = false, posting = false;
+let job = {phase:'idle'}, backend = {}, paused = false, starting = false, autoChat = false;
+let revision = 0, timer, mode = 0, manualLoading = false;
+
+async function request(path, payload) {
+  const r = await fetch(path, payload === undefined ? {cache:'no-store'} :
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const d = await r.json();
+  if (!r.ok) throw Error(d.error || '本机服务暂时不可用，请稍后再试。');
+  return d;
+}
+let settings=null, storage={}, dirtyPrefs=false, saving=false, picking=false;
+let runningId='', launchChoice='', downloadChoice='', scanError='';
+const routes=['#install','#local','#chat','#expert','#launch','#settings'];
+const library=()=>plans.filter(p=>p.model_present);
+function prefsNote(text,error=false) {
+  $('prefsStatus').dataset.error=String(error);
+  put('prefsStatus',text);
+}
+function renderPrefs() {
+  if (!settings) return;
+  $('enginePreference').value=settings.engine_preference;
+  $('contextLimit').value=settings.context_limit;
+  $('idleSeconds').value=settings.idle_seconds;
+  $('backendPort').value=settings.backend_port;
+  $('modelDir').value=settings.model_dir;
+  put('modelsPath',storage.models);
+  put('cachePath',storage.downloads);
+  dirtyPrefs=false;
+  prefsNote('仅应用于本机。');
+  updateControls();
+}
+function dirty() {
+  dirtyPrefs=true;
+  prefsNote('有尚未保存的更改。');
+  updateControls();
+}
+$('prefs').addEventListener('input',dirty);
+$('prefs').addEventListener('submit',savePrefs);
+function resetFolder() {
+  $('modelDir').value='';
+  dirty();
+}
+async function pickFolder() {
+  if (picking) return;
+  picking=true;
+  updateControls();
+  try {
+    const result=await request('/api/dialog/pick',{mode:'folder',initial_dir:$('modelDir').value.trim()});
+    if (result.picked) { $('modelDir').value=result.picked; dirty(); }
+  } catch(e) { prefsNote(e.message,true); }
+  finally { picking=false; updateControls(); }
+}
+async function savePrefs(e) {
+  e.preventDefault();
+  if (saving || picking || busy(job) || !settings || !dirtyPrefs) return;
+  const values={engine_preference:$('enginePreference').value,context_limit:Number($('contextLimit').value),
+    idle_seconds:Number($('idleSeconds').value),backend_port:Number($('backendPort').value),
+    model_dir:$('modelDir').value.trim()};
+  saving=true;
+  updateControls();
+  try {
+    const changes=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==settings[k]));
+    const result=await request('/api/settings',changes);
+    settings=result.settings;
+    renderPrefs();
+    BOOT=null;
+    await loadPlans(false);
+    prefsNote('设置已保存。下次启动时使用新参数。');
+    toast('设置已保存。');
+  } catch(err) { prefsNote(err.message,true); }
+  finally { saving=false; updateControls(); }
+}
+function choosePlan() {
+  if (busy(job) && plans.some(p=>p.id===job.id)) { selection=job.id; return; }
+  const local=library();
+  if (mode===4) {
+    const last=[launchChoice,runningId,settings?.last_model_id].find(key=>local.some(p=>p.id===key));
+    selection=last || local.find(p=>p.available)?.id || local[0]?.id || '';
+  } else {
+    selection=plans.find(p=>p.id===downloadChoice && p.available)?.id ||
+      plans.find(p=>p.recommended && p.available)?.id || plans.find(p=>p.available)?.id || '';
+  }
+}
+function drawPlans() {
+  const launching=mode===4, local=library();
+  const compact=plans.slice(0,3);
+  if (plans.findIndex(p=>p.id===selection)>=3) compact[2]=currentPlan();
+  const shown=launching?local:showAll?plans:compact;
+  $('planGrid').classList.toggle('library',launching);
+  $('emptyLibrary').hidden=!launching || local.length>0 || !settings || busy(job);
+  put('plansHeading',launching?'启动本机模型':'选择适合这台电脑的方案');
+  const count=plans.filter(p=>p.available).length;
+  const msg=launching ? (local.length?'已找到 '+local.length+' 个模型。选择一个，启动后即可对话。':'从下载页获取模型，或手动选择本机文件。') :
+    count?'检测完成，当前可用 '+count+' 个方案。可先下载，也可直接启动。':'暂时没有适用的方案。请检查下方原因，或连接本机已有的模型服务。';
+  put('scanNote',scanError || (settings?msg:'正在本机检测显卡、处理器、内存和磁盘空间…'));
+  const cards=shown.map(p=>{
+    const b=document.createElement('button');
+    b.className='plan';
+    b.dataset.plan=p.id;
+    b.setAttribute('aria-pressed',String(p.id===selection));
+    b.title=p.reason;
+    const badge=launching ? (runningId===p.id?'运行中':p.id===settings?.last_model_id?'上次使用':'') :
+      (p.recommended?'本机推荐':p.installed?'已安装':'');
+    const cost=launching ? (p.installed ? contextSize(p)+' 上下文' : p.download_bytes?'补齐引擎 '+bytes(p.download_bytes):'从缓存安装引擎') :
+      (p.installed?'本机已有':p.download_bytes?'下载 '+bytes(p.download_bytes):'已缓存');
+    b.innerHTML='<span class="heading"><span class="plan-title">'+escapeHtml(p.title)+'</span>'+
+      (badge?'<span class="badge">'+badge+'</span>':'')+'</span>'+
+      '<span class="model">'+escapeHtml(p.name)+'</span>'+
+      '<span class="benefit">'+escapeHtml(p.benefit)+'</span><span class="caveat">'+escapeHtml(p.tradeoff)+'</span>'+
+      '<span class="cost heading">'+(p.available ?
+        '<b>'+cost+'</b><span>'+engineName(p)+'</span>'
+        : '<span class="unavailable">'+escapeHtml(p.reason)+'</span>')+'</span>';
+    b.onclick=()=>{
+      if (!p.available || busy(job) || posting) return;
+      selection=p.id;
+      if (launching) launchChoice=p.id; else downloadChoice=p.id;
+      updateControls();
+    };
+    return b;
+  });
+  $('planGrid').replaceChildren(...cards);
+  $('morePlans').hidden=launching || plans.length<=3;
+  put('morePlans',showAll?'收起其他方案':'查看全部 '+plans.length+' 个方案 ↓');
+  updateControls();
+}
+function updateControls() {
+  const active=busy(job), locked=posting || active || saving, p=currentPlan();
+  const managed=backend.managed_process_running;
+  const retry=p && job.id===p.id && ['failed','cancelled'].includes(job.phase);
+  const completed=job.phase==='installed' && p?.id===job.id && p?.model_present;
+  const noLaunch=managed || paused || starting;
+  const downloading=active && job.download_only;
+  for (const card of $('planGrid').children) {
+    card.disabled=locked || !plans.find(x=>x.id===card.dataset.plan)?.available;
+    card.setAttribute('aria-pressed',String(card.dataset.plan===selection));
+  }
+  $('prefsFields').disabled=!settings || locked || picking;
+  $('savePrefs').disabled=$('prefsFields').disabled || !dirtyPrefs || scanning;
+  $('undoPrefs').disabled=$('prefsFields').disabled || !dirtyPrefs;
+  $('refreshPlans').disabled=scanning || locked;
+  $('morePlans').disabled=locked;
+  $('btnBigStart').disabled=locked || noLaunch;
+  $('stopActive').hidden=!managed || locked;
+  $('openActive').hidden=!backend.upstream_healthy || mode===2 || (active && !downloading);
+  $('btnBigStop').style.display=managed && !locked?'inline-block':'none';
+  $('installBox').hidden=!p && !active;
+  $('download').hidden=!active;
+  $('cancelDeploy').hidden=!active;
+  $('cancelDeploy').disabled=posting;
+  put('transferTab',active?' •':'');
+  put('cancelDeploy',job.phase==='starting'?'取消启动':'取消下载');
+  $('deploy').hidden=active;
+  $('deploy').disabled=locked || !p?.available || noLaunch || scanning;
+  $('downloadOnly').hidden=active || mode===4 || p?.installed;
+  $('downloadOnly').disabled=locked || !p?.available || scanning;
+  put('downloadOnly',retry?'继续下载':'仅下载');
+  $('jobError').hidden=!(retry && job.phase==='failed');
+  $('jobResult').hidden=!(retry && job.phase==='cancelled') && !completed;
+  if (retry || completed) {
+    put('jobError',(job.error || job.message)+' 可重试或改选其他方案。');
+    put('jobResult',job.message || '已取消，可继续下载。');
+  }
+  put('deploy',posting?'正在提交…':managed?'切换前请停止模型':paused?'等待资源恢复':
+    p?.installed?'启动并对话':mode===4?'补齐引擎并启动':retry?'重试并启动':p?.download_bytes?'下载并启动 · '+bytes(p.download_bytes):'从缓存安装并启动');
+  if (!p) return;
+  put('choiceName',p.title+'  ·  '+p.name);
+  put('choiceReason',mode===4 && p.available ? p.benefit+' '+(p.installed?'':'首次运行会补齐所需引擎。') : p.reason);
+  put('sourceSummary',engineName(active && job.engine ? job : p)+'  ·  '+contextSize(p)+' 上下文  ·  '+
+    (p.required_bytes && !p.installed?'预留 '+bytes(p.required_bytes)+'  ·  ':'')+p.license+'  ·  查看下载来源');
+  $('sourceUrl').href=/^https:\/\//i.test(p.source)?p.source:'#';
+  put('sourceUrl','模型文件 · '+$('sourceUrl').hostname);
+}
+function showJob(next) {
+  const previous=job;
+  job=next;
+  if (busy(job)) {
+    if (selection!==job.id && plans.some(p=>p.id===job.id)) {
+      selection=job.id;
+      drawPlans();
+    }
+    const transferring=job.phase==='downloading' && job.total>0;
+    const percent=Math.min(100, Math.max(0,Number(job.percent)||0));
+    put('jobMessage',job.message || '正在准备文件…');
+    put('jobFile',job.file);
+    if (transferring) $('meter').value=percent;
+    else $('meter').removeAttribute('value');
+    put('percent',transferring?+percent.toFixed(1)+'%':'');
+    put('transfer',transferring?bytes(job.downloaded)+' / '+bytes(job.total)+(job.speed_bps>0?'  ·  '+bytes(job.speed_bps)+'/s':''):'');
+  } else if (job.phase==='ready' && (busy(previous) || autoChat)) {
+    runningId=job.id;
+    launchChoice=job.id;
+    if (autoChat) {
+      goStep(2);
+      toast(job.message || '模型已就绪，可以开始对话。');
+      $('inpChatMsg').focus({preventScroll:true});
+    }
+    autoChat=false;
+    BOOT=null;
+    backend.managed_process_running=true;
+    backend.upstream_healthy=true;
+    if (!scanning) loadPlans(false);
+  } else if (job.phase==='installed' && busy(previous)) {
+    autoChat=false;
+    downloadChoice=job.id;
+    BOOT=null;
+    toast(job.message || '下载完成，可在启动页选择模型。');
+    if (!scanning) loadPlans(false);
+  } else if (job.phase==='failed' || job.phase==='cancelled') {
+    if (busy(previous) && mode!==0) toast(job.error || job.message);
+    autoChat=false;
+  }
+  updateControls();
+}
+async function loadPlans(manual) {
+  if (scanning) return;
+  scanning=true;
+  const rev=revision;
+  $('refreshPlans').disabled=true;
+  $('planGrid').setAttribute('aria-busy','true');
+  put('scanNote','正在检测处理器、显卡、内存和磁盘余量…');
+  try {
+    const d=await request('/api/plans');
+    const h=d.hardware;
+    $('machine').hidden=false;
+    put('hwCpu',h.cpu);
+    put('hwGpu',h.gpu+(h.vram_gib?' · '+h.vram_gib+' GiB':''));
+    put('hwRam',h.ram_gib+' GiB');
+    put('hwDisk',h.free_disk_gib+' GiB');
+    scanError='';
+    plans=d.plans;
+    settings=d.settings;
+    storage=d.storage;
+    runningId=d.running_id || '';
+    if (!dirtyPrefs) renderPrefs();
+    if (rev===revision && !posting) showJob(d.deployment);
+    if (!location.hash && library().length && !busy(job)) goStep(4);
+    else { choosePlan(); drawPlans(); }
+    if (manual) toast('已按当前可用资源更新方案。');
+  } catch(e) {
+    scanError='检测未完成，可点击「重新检测」。'+e.message;
+    put('scanNote',scanError);
+    if (mode===5) prefsNote(scanError,true);
+  } finally {
+    scanning=false;
+    $('planGrid').setAttribute('aria-busy','false');
+    updateControls();
+  }
+}
+async function deployPlan(cancel,downloadOnly=false) {
+  if (posting || (!cancel && !currentPlan()?.available)) return;
+  posting=true;
+  revision++;
+  updateControls();
+  try {
+    const data=await request(cancel?'/api/deploy/cancel':'/api/deploy',cancel?{}:{id:selection,download_only:downloadOnly});
+    autoChat=!cancel && !downloadOnly;
+    showJob(data);
+  } catch(e) { toast(e.message); }
+  finally {
+    revision++;
+    posting=false;
+    updateControls();
+    schedulePoll(100);
+  }
+}
+function schedulePoll(ms) {
+  clearTimeout(timer);
+  timer=setTimeout(pollTelemetryLoop,ms);
+}
+function goStep(idx, sync=true) {
+  mode=idx;
+  $('simpleSection').style.display=idx===3?'none':'block';
+  $('expertSection').style.display=idx===3?'block':'none';
+  for (let i=0;i<routes.length;i++) {
+    const pane=$('wizPane'+i);
+    if (pane) pane.classList.toggle('active',i===idx || (i===0 && idx===4));
+    const tab=i===3?$('btnModeExpert'):$('stTab'+i);
+    tab.classList.toggle('active',i===idx);
+    if (i===idx) tab.setAttribute('aria-current','page');
+    else tab.removeAttribute('aria-current');
+  }
+  if ((idx===1 || idx===3) && !BOOT) bootstrapWizard(false);
+  if (sync) history.replaceState(null,'',routes[idx]);
+  if (idx===0 || idx===4) { choosePlan(); drawPlans(); }
+  window.scrollTo(0,0);
+  updateControls();
+}
+function readHash() {
+  const start=routes.indexOf(location.hash);
+  goStep(start<0?(library().length?4:0):start,false);
+  if (start===1) $('setupPanel').open=true;
+}
+function updateRunningState(b) {
+  backend=b;
+  const ready=b.upstream_healthy, managed=b.managed_process_running;
+  const plan=plans.find(p=>p.id===runningId);
+  const name=plan && managed ? plan.name + (job.id===runningId && job.phase==='ready' ? ' · '+engineName(job) : '') : '';
+  $('alreadyRunningBanner').style.display=(!busy(job) || job.download_only) && (ready||managed)?'flex':'none';
+  put('activeLabel',ready?'模型服务已就绪':'正在加载模型…');
+  put('alreadyRunningDetail',name || (managed?'由 LowSpecLLM 管理':'已连接本机服务'));
+  put('topStatusLine',busy(job)?'正在部署 · '+(currentPlan()?.title || '请稍候'):
+    ready?'在线 · '+(name || '本机模型可用'):managed?'正在加载模型…':'本机运行 · 等待启动');
+  put('step3StatusNote',ready?'对话在本机处理。按回车发送，点击下方按钮可选择文档。':'请先在启动页选择模型，或在本机模型中连接服务。');
+  put('launchStatusTitle',ready?'模型已就绪':managed?'正在加载本机模型…':'确认模型、引擎和运行模式');
+  put('btnBigStart',managed?'切换前请先停止模型':starting?'正在启动…':'启动本机模型');
+  $('btnGoChatAfterStart').style.display=ready?'inline-block':'none';
+  updateControls();
+}
+async function pollTelemetryLoop() {
+  const rev=revision;
+  try {
+    const [j,d]=await Promise.all([request('/api/deploy'),request('/api/telemetry')]);
+    if (rev!==revision || posting) return;
+    showJob(j);
+    const t=d.telemetry, b=d.backend, g=d.guard;
+    paused=g.level==='paused' && !(g.causes?.length===1 && g.causes[0]==='VRAM' && !b.managed_process_running);
+    updateRunningState(b);
+    const msg=g.level==='normal'?'':(paused?'暂缓新请求，等待资源恢复 · ':'资源偏低 · ')+g.causes.join(' / ');
+    put('guardStatus',msg);
+    if (b.exit_code!=null && !b.upstream_healthy && !busy(job)) put('topStatusLine','引擎已退出，请在高级面板查看日志。');
+    put('expTelemetryBox',JSON.stringify({telemetry:t,guard:g,armor:d.armor_stats,idle_seconds:b.idle_seconds},null,2));
+    if (b.log_tail?.length) put('expEngineLogs',b.log_tail.join('\n'));
+  } catch(e) { put('topStatusLine','连接中断，请保持桌面助手运行。正在重连…'); }
+  finally { schedulePoll(busy(job)?950:2600); }
+}
+
+
+function toast(msg) {
+  const b = document.getElementById('toastBox');
+  b.textContent = msg;
+  b.style.display = 'block';
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => { b.style.display = 'none'; }, 3400);
+}
+
+async function bootstrapWizard(notify) {
+  if (manualLoading) return;
+  manualLoading=true;
+  try {
+    const d=await request('/api/wizard/bootstrap');
+    BOOT=d;
+    const s=d.settings || {};
+    SELECTED_GGUF=s.gguf_path || '';
+    SELECTED_ENGINE_EXE=s.engine_binary_path || '';
+    $('localEndpoint').value=s.upstream_url;
+    $('localChoices').replaceChildren(...d.active_endpoints.map(x=>new Option(x.label,x.url)));
+    if (!s.gguf_path || !s.engine_binary_path) $('setupPanel').open=true;
+    const apps=(d.audit.vram_thieves || []).filter(t=>!t.pinned_to_igpu && t.path);
+    const canMove=apps.length && d.audit.gpu.is_hybrid_dgpu_igpu;
+    put('s1AdviceTitle',canMove?'可调整的程序 · '+apps.map(t=>t.label).join('、'):'当前无需调整。');
+    put('s1AdviceDesc',canMove?'将这些程序的图形首选项设为节能核显，重启相应程序后生效。原设置会自动备份。':'');
+    $('btnOneClickIgpu').style.display=canMove?'inline-block':'none';
+    $('btnRestoreIgpu').style.display=d.audit.has_igpu_backup?'inline-block':'none';
+    renderStep2(d.discovered,s);
+    updateRunningState(d.backend);
+    await previewScenarioPlan();
+    if (notify) toast('已找到 '+d.discovered.models.length+' 个本机模型。');
+  } catch(e) { toast('扫描未完成。'+e.message); }
+  finally { manualLoading=false; }
+}
+async function oneClickOptimizeIgpu() {
+  const thieves = ((BOOT && BOOT.audit && BOOT.audit.vram_thieves) || []).filter(t=>!t.pinned_to_igpu).map(t => t.path).filter(Boolean);
+  if (!thieves.length) {
+    toast('当前没有需要调整的桌面软件。');
+    goStep(1);
+    return;
+  }
+  const r = await fetch('/api/igpu/apply', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ paths: thieves })
+  });
+  const d = await r.json();
+  if (d.error) { toast(d.error); return; }
+  toast(`✅ 已将 ${d.applied_count} 款日常软件绑定至核显！重启浏览器等软件即可腾出独显空间。`);
+  await bootstrapWizard(false);
+}
+
+async function restoreIgpuSimple() {
+  const r = await fetch('/api/igpu/restore', { method: 'POST', body: '{}' });
+  const d = await r.json();
+  if (d.error) { toast(d.error); return; }
+  toast('已恢复默认显卡分配设置！');
+  await bootstrapWizard(false);
+}
+
+function renderStep2(discovered, settings) {
+  const grid = document.getElementById('modelCardsGrid');
+  const models = discovered.models || [];
+
+  if (models.length > 0) {
+    if (!SELECTED_GGUF) SELECTED_GGUF = models[0].path;
+    grid.innerHTML = models.map((m, idx) => {
+      const isSel = m.path === SELECTED_GGUF;
+      const gib = (m.total_weight_mib / 1024).toFixed(1);
+      const fit = m.fit || { badge_zh: '🟢 可运行' };
+      return `
+        <div class="choice-card ${isSel ? 'selected' : ''}" onclick="selectLocalModel(${idx})">
+          <h4>📦 ${escapeHtml(m.name)}</h4>
+          <p>体积 ${gib} GB · ${m.is_moe ? 'MoE 稀疏大模型' : '稠密模型'} · 位置: ${escapeHtml(m.path.split('\\').slice(-2).join('\\'))}</p>
+          <span class="fit-tag">${fit.badge_zh}</span>
+        </div>
+      `;
+    }).join('');
+  } else {
+    grid.innerHTML = `
+      <div class="choice-card selected" style="grid-column: 1 / -1">
+        <h4>🔍 暂未在常见文件夹扫到 .gguf 模型文件</h4>
+        <p>如果你已经下载过模型，请点击右上角 <strong>「📁 手动找其他 .gguf 模型」</strong> 选中它；也可返回方案中心下载新模型。</p>
+      </div>
+    `;
+  }
+
+  const engines = discovered.engines || [];
+  const engTxt = document.getElementById('engineAutoText');
+  if (SELECTED_ENGINE_EXE) {
+    engTxt.innerHTML = `✅ <strong>已就绪推理引擎：</strong><code>${escapeHtml(SELECTED_ENGINE_EXE)}</code>`;
+  } else if (engines.length > 0) {
+    engTxt.innerHTML = `检测到本机引擎，请在右侧选择可信的程序。`;
+  } else {
+    engTxt.innerHTML = `⚠️ <strong>尚未找到本地推理引擎 (llama-server.exe / strata.exe)</strong> —— 请点右侧按钮指定引擎位置，或在下方连接本机服务。`;
+  }
+}
+
+function selectLocalModel(idx) {
+  const m = ((BOOT && BOOT.discovered && BOOT.discovered.models) || [])[idx];
+  if (!m) return;
+  SELECTED_GGUF = m.path;
+  renderStep2(BOOT.discovered, BOOT.settings);
+  previewScenarioPlan();
+}
+
+function selectScenario(sc) {
+  SELECTED_SCENARIO = sc;
+  document.querySelectorAll('#scenarioGrid .choice-card').forEach(el => {
+    el.classList.toggle('selected', el.getAttribute('data-sc') === sc);
+  });
+  previewScenarioPlan();
+}
+
+async function pickExtraGguf() {
+  toast('请在弹出的窗口中选择你的 .gguf 模型文件...');
+  const r = await fetch('/api/dialog/pick', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ mode: 'gguf' })
+  });
+  const d = await r.json();
+  if (d.picked) {
+    const checked = await fetch('/api/inspect-gguf', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ gguf_path: d.picked })
+    });
+    if(!checked.ok) return toast((await checked.json()).error);
+    SELECTED_GGUF = d.picked;
+    await bootstrapWizard(false);
+    toast('已载入所选模型！');
+  }
+}
+
+async function pickEngineSimple() {
+  toast('请在弹出的窗口中选择 llama-server.exe 或 strata.exe...');
+  const r = await fetch('/api/dialog/pick', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ mode: 'exe' })
+  });
+  const d = await r.json();
+  if (d.picked) {
+    SELECTED_ENGINE_EXE = d.picked;
+    await fetch('/api/settings', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ engine_binary_path: d.picked })
+    });
+    document.getElementById('engineAutoText').innerHTML =
+      `✅ <strong>已绑定推理引擎：</strong><code>${escapeHtml(d.picked)}</code>`;
+    await previewScenarioPlan();
+  }
+}
+
+async function previewScenarioPlan() {
+  const version = ++previewNumber;
+  if (!SELECTED_GGUF) {
+    put('launchStatusSub','请先选择本机模型，或在方案中心下载。');
+    return;
+  }
+  const r = await fetch('/api/wizard/quick-start', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      preview_only: true,
+      scenario_id: SELECTED_SCENARIO,
+      gguf_path: SELECTED_GGUF,
+      engine_binary_path: SELECTED_ENGINE_EXE,
+      preset_id: SELECTED_PRESET,
+    })
+  });
+  const d = await r.json();
+  if(version !== previewNumber) return;
+  if (!d.plan) {
+    document.getElementById('launchStatusSub').textContent = d.error || '无法生成计划';
+    return;
+  }
+  const p = d.plan;
+  const sim = p.simulation;
+  document.getElementById('launchStatusSub').textContent =
+    (p.tier_mode === 'overflow' ? '当前预算不足，无法启动 · ' : '预估 · ') +
+    '上下文 ' + Math.round(sim.context_tokens/1024) + 'K · 显存 ' + (sim.vram_budget.allocated_total_mib/1024).toFixed(2) +
+    ' GiB · ' + (p.vision_mode === 'cpu' ? 'CPU 视觉投影' : '视觉未启用') +
+    (p.tier_mode === 'overflow' ? ' · ' + sim.warnings.join(' ') : (p.context_note ? ' · ' + p.context_note : ''));
+  document.getElementById('expCmdBox').textContent = p.powershell_command;
+  document.getElementById('expYamlBox').textContent = p.llama_swap_yaml;
+}
+
+async function quickStartModel() {
+  if (!SELECTED_GGUF || !SELECTED_ENGINE_EXE) return toast('请先选择模型文件和推理引擎。');
+  starting=true;
+  const btn = document.getElementById('btnBigStart');
+  btn.textContent = '⏳ 正在启动并装入显存...';
+  btn.disabled = true;
+  try {
+  const r = await fetch('/api/wizard/quick-start', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      preview_only: false,
+      scenario_id: SELECTED_SCENARIO,
+      gguf_path: SELECTED_GGUF,
+      engine_binary_path: SELECTED_ENGINE_EXE,
+    })
+  });
+  const d = await r.json();
+  btn.disabled = false;
+  if (d.error) {
+    btn.textContent = '▶ 一键启动本地大模型';
+    toast(d.error);
+    return;
+  }
+  toast('已创建模型进程，等待服务就绪…');
+  } catch(e) { toast(e.message); } finally { starting=false; updateControls(); }
+  pollTelemetryLoop();
+}
+
+async function stopModelSimple() {
+  try {
+    const result=await request('/api/backend/stop',{});
+    toast(result.stopped?'已停止托管进程':'没有托管进程');
+    revision++;
+    await pollTelemetryLoop();
+    loadPlans(false);
+  } catch(e) { toast(e.message); }
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function quickAsk(q) {
+  document.getElementById('inpChatMsg').value = q;
+  sendPlaygroundChat();
+}
+
+function clearSimpleChat() {
+  CHAT_HISTORY = [];
+  document.getElementById('chatBox').innerHTML = '<div class="bubble bot">聊天记录已清空，随时输入新问题。</div>';
+}
+
+async function sendPlaygroundChat() {
+  const inp = document.getElementById('inpChatMsg');
+  const text = inp.value.trim();
+  if (!text || sending) return;
+  if (!backend.upstream_healthy || busy(job)) return toast('请在方案中心启动模型，或连接已有服务。');
+  sending = true;
+  try {
+  inp.value = '';
+
+  const box = document.getElementById('chatBox');
+  box.innerHTML += `<div class="bubble user">${escapeHtml(text)}</div>`;
+  CHAT_HISTORY.push({ role: 'user', content: text });
+
+  const wid = 'w_' + Date.now();
+  box.innerHTML += `<div class="bubble bot" id="${wid}" style="color:var(--muted)">⏳ 正在思考并生成回复...</div>`;
+  box.scrollTop = box.scrollHeight;
+
+  const r = await fetch('/api/playground/chat', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ messages: CHAT_HISTORY.slice(-20), document:DOCUMENT_TEXT, enable_tools: !DOCUMENT_TEXT, use_armor: true })
+  });
+  const d = await r.json();
+  const el = document.getElementById(wid);
+  if (!el) return;
+  if (d.error) {
+    el.textContent = d.error;
+    CHAT_HISTORY.pop();
+    return;
+  }
+
+  const amsg = d.assistant_message || {};
+  CHAT_HISTORY.push({ role: 'assistant', content: amsg.content || '' });
+  el.style.color = 'var(--text)';
+
+  let html = '';
+  if (d.trace_steps && d.trace_steps.length) {
+    html += d.trace_steps.map(t =>
+      `<div class="tool-trace">🛠 自动调用工具 <strong>${escapeHtml(t.tool_name)}</strong> → ${escapeHtml(t.result).slice(0, 180)}</div>`
+    ).join('');
+  }
+  let txt = String(amsg.content || '');
+  const m = txt.match(/<think>([\s\S]*?)<\/think>/i);
+  if (m) {
+    html += `<details class="think-box"><summary style="cursor:pointer">🧠 点击展开模型思考过程</summary><div style="margin-top:6px;white-space:pre-wrap">${escapeHtml(m[1].trim())}</div></details>`;
+    txt = txt.replace(m[0], '').trim();
+  }
+  html += `<div style="white-space:pre-wrap">${escapeHtml(txt)}</div>`;
+  html += `<div style="font-size:11.5px;color:var(--green);margin-top:6px">⚡ 耗时 ${d.elapsed_seconds} 秒 · 生成速度约 ${d.effective_tps} token/s</div>`;
+  for(const x of d.sources || []) html += '<details><summary>['+x.index+'] '+(x.page?'页码 '+x.page+'–'+x.end_page+' · ':'')+'第 '+x.start+'–'+x.end+' 字符</summary><div style="white-space:pre-wrap">'+escapeHtml(x.text)+'</div></details>';
+  el.innerHTML = html;
+  box.scrollTop = box.scrollHeight;
+  } catch(e) { toast(e.message); CHAT_HISTORY.pop(); } finally { sending=false; }
+}
+
+function copyApiUrl() {
+  navigator.clipboard.writeText(location.origin+'/v1');
+  toast('✅ 已复制接口地址 ' + location.origin + '/v1 ！粘贴到 Cherry Studio 或 Cursor 即可。');
+}
+
+async function runArmorSelfTest() {
+  const r = await fetch('/api/armor/self-test', { method: 'POST', body: '{}' });
+  document.getElementById('expActionOut').textContent = JSON.stringify(await r.json(), null, 2);
+  toast('离线防崩自愈演示完成！');
+}
+async function runAutotuneExpert() {
+  const r = await fetch('/api/autotune', { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ gguf_path: SELECTED_GGUF }) });
+  document.getElementById('expActionOut').textContent = JSON.stringify(await r.json(), null, 2);
+}
+async function runBenchExpert() {
+  document.getElementById('expActionOut').textContent = '正在执行三维压测，请稍候...';
+  const r = await fetch('/api/bench', { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ needle_tokens: 4096 }) });
+  document.getElementById('expActionOut').textContent = JSON.stringify(await r.json(), null, 2);
+}
+async function exportRecipeExpert() {
+  const r = await fetch('/api/recipes/export', { method: 'POST', body: '{}' });
+  const d = await r.json();
+  document.getElementById('expActionOut').textContent = JSON.stringify(d, null, 2);
+  toast(d.error || '已导出脱敏硬件配方 JSON：' + d.saved_to);
+}
+
+document.getElementById('apiAddress').textContent = location.origin + '/v1';
+window.addEventListener('hashchange',readHash);
+readHash();
+loadPlans(false);
+pollTelemetryLoop();
+</script>
+</body>
+</html>

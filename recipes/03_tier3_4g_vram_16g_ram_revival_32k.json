@@ -1,0 +1,36 @@
+{
+  "schema_version": "lowspecllm-recipe/v1",
+  "recipe_id": "rtx3050-4g-16g-entry-revival-32k",
+  "title_zh": "待验证示例 · RTX 3050 / GTX 1650 4 GiB + 16 GiB · 目标 32K",
+  "title_en": "Unverified example for RTX 3050 / GTX 1650 4 GiB + 16 GiB, 32K target",
+  "hardware": {
+    "tier_id": "tier_3",
+    "cpu_model": "Intel i5 / Ryzen 5 Laptop CPU",
+    "dgpu_model": "NVIDIA GeForce RTX 3050 / GTX 1650 (4GB)",
+    "dgpu_vram_mib": 4096,
+    "igpu_model": "Integrated Graphics (Desktop Rendering)",
+    "is_hybrid_dgpu_igpu": true,
+    "total_ram_mib": 16384,
+    "pagefile_mib": 16384
+  },
+  "os_squeeze_checklist": [
+    "Check available RAM, commit and dedicated VRAM before launch.",
+    "Optionally move desktop apps to the integrated GPU and measure the change.",
+    "Start with a smaller window. Recheck memory under load before increasing context."
+  ],
+  "deployment": {
+    "model_recommended": "Qwen3-8B / Gemma-9B (IQ4_XS) or Granite/OLMoE Lite MoE",
+    "engine": "llama.cpp",
+    "memory_tier_mode": "partial_gpu_26_of_32",
+    "context_tokens": 32768,
+    "kv_quant": "q4_0",
+    "zero_vram_cpu_vision": true,
+    "speculative_mtp": true
+  },
+  "validation_status": "unverified_example",
+  "legacy_reference_only": {
+    "measured_prefill_tps": 310.0,
+    "measured_decode_tps": 21.4,
+    "steady_vram_used_mib": 3480
+  }
+}

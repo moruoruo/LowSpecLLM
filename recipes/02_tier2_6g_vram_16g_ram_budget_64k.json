@@ -1,0 +1,36 @@
+{
+  "schema_version": "lowspecllm-recipe/v1",
+  "recipe_id": "rtx3060-6g-16g-moe-lite-64k",
+  "title_zh": "待验证示例 · RTX 3060 / 4050 6 GiB + 16 GiB · 轻量 MoE 或 14B，目标 64K",
+  "title_en": "Unverified example for RTX 3060 / 4050 6 GiB + 16 GiB, Lite MoE or 14B, 64K target",
+  "hardware": {
+    "tier_id": "tier_2",
+    "cpu_model": "6-8 Core Laptop / Desktop CPU",
+    "dgpu_model": "NVIDIA GeForce RTX 3060 / 4050 Laptop (6GB)",
+    "dgpu_vram_mib": 6144,
+    "igpu_model": "AMD Radeon / Intel Iris Xe iGPU",
+    "is_hybrid_dgpu_igpu": true,
+    "total_ram_mib": 16384,
+    "pagefile_mib": 24576
+  },
+  "os_squeeze_checklist": [
+    "Check available RAM, commit and dedicated VRAM before launch.",
+    "Optionally move desktop apps to the integrated GPU and measure the change.",
+    "Start with a smaller window. Recheck memory under load before increasing context."
+  ],
+  "deployment": {
+    "model_recommended": "Qwen3-30B-A3B (IQ3_M / IQ4_XS Warm-Mmap) or Qwen2.5/3-14B (IQ4_XS Partial Offload)",
+    "engine": "llama.cpp",
+    "memory_tier_mode": "warm_mmap",
+    "context_tokens": 65536,
+    "kv_quant": "q4_0",
+    "zero_vram_cpu_vision": true,
+    "speculative_mtp": true
+  },
+  "validation_status": "unverified_example",
+  "legacy_reference_only": {
+    "measured_prefill_tps": 480.0,
+    "measured_decode_tps": 16.5,
+    "steady_vram_used_mib": 5320
+  }
+}

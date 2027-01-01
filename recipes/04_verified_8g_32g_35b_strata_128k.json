@@ -1,0 +1,55 @@
+{
+  "schema_version": "lowspecllm-recipe/v1",
+  "generated_at": "2026-12-31T12:19:51",
+  "hardware": {
+    "tier_id": "tier_1",
+    "cpu_model": "AMD Ryzen 9 7945HX with Radeon Graphics",
+    "physical_cores": 16,
+    "dgpu_model": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "dgpu_vram_mib": 8188,
+    "igpu_model": "AMD Radeon(TM) 610M",
+    "is_hybrid_dgpu_igpu": true,
+    "total_ram_mib": 31959,
+    "pagefile_mib": 16384
+  },
+  "deployment": {
+    "engine": "strata",
+    "memory_tier_mode": "resident",
+    "context_tokens": 131072,
+    "kv_quant": "k8v4",
+    "zero_vram_cpu_vision": true,
+    "speculative_mtp": true,
+    "vision_mode": "cpu",
+    "model_recommended": "Qwen4-35B-A3B UD-IQ4_XS",
+    "model_architecture": "qwen4exp",
+    "engine_build": "0.1.94",
+    "resident_reserve_gib": 10,
+    "prefill_chunk": "1024"
+  },
+  "verified_benchmark": {
+    "needle_recall": {
+      "passed": true,
+      "prompt_tokens": 14359,
+      "completion_tokens": 27,
+      "elapsed_seconds": 18.88,
+      "prompt_tokens_estimated": false,
+      "end_to_end_prompt_tps": 760.5,
+      "engine_prefill_tps": 918.0
+    },
+    "tool_compliance": {
+      "passed": true,
+      "endpoint_passed": true,
+      "elapsed_seconds": 16.25
+    },
+    "hardware_margin": {
+      "vram_free_after_mib": 855,
+      "avail_commit_after_mib": 10497,
+      "passed": true,
+      "min_ram_mib": 3218,
+      "min_commit_mib": 10497
+    }
+  },
+  "recipe_id": "rtx4060-8g-32g-qwen4-35b-strata-128k",
+  "title_zh": "RTX 4060 Laptop 8 GiB + 32 GiB RAM · Strata 0.1.94 · 128K 配置，14,359 tokens 取针",
+  "title_en": "RTX 4060 Laptop 8 GiB / 32 GiB RAM / Qwen4 35B / Strata 0.1.94 / 128K configured"
+}

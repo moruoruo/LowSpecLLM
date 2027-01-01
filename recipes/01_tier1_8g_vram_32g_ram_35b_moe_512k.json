@@ -1,0 +1,36 @@
+{
+  "schema_version": "lowspecllm-recipe/v1",
+  "recipe_id": "rtx4060-8g-32g-qwen4-35b-a3b-512k",
+  "title_zh": "历史实验 · RTX 4060 8 GiB + 32 GiB · 35B 512K 配置未通过余量检查，请参考 04",
+  "title_en": "Historical 35B / 512K experiment on RTX 4060 8 GiB + 32 GiB. Memory margin failed. See recipe 04.",
+  "hardware": {
+    "tier_id": "tier_1",
+    "cpu_model": "AMD Ryzen 9 7945HX / Intel i7-13700HX (8-16 Cores)",
+    "dgpu_model": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "dgpu_vram_mib": 8188,
+    "igpu_model": "AMD Radeon 610M / Intel UHD Graphics (iGPU Desktop Offload Enabled)",
+    "is_hybrid_dgpu_igpu": true,
+    "total_ram_mib": 32768,
+    "pagefile_mib": 16384
+  },
+  "os_squeeze_checklist": [
+    "Check available RAM, commit and dedicated VRAM before launch.",
+    "Optionally move desktop apps to the integrated GPU and measure the change.",
+    "Start with a smaller window. Recheck memory under load before increasing context."
+  ],
+  "deployment": {
+    "model_recommended": "Qwen4-35B-A3B (UD-IQ4_XS) or Qwen3.5-30B-A3B (Q4_K_M)",
+    "engine": "strata (or llama.cpp --cpu-moe)",
+    "memory_tier_mode": "resident",
+    "context_tokens": 524288,
+    "kv_quant": "q4_0",
+    "zero_vram_cpu_vision": true,
+    "speculative_mtp": true
+  },
+  "validation_status": "memory_margin_failed",
+  "legacy_reference_only": {
+    "measured_prefill_tps": 1612.2,
+    "measured_decode_tps": 29.9,
+    "steady_vram_used_mib": 7150
+  }
+}
