@@ -1,0 +1,95 @@
+name: Native compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [hardware-compatibility, release-0.6.0]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, profile: cpu}
+          - {os: windows-11-arm, profile: win-arm64}
+          - {os: macos-15, profile: mac-arm64}
+          - {os: macos-15-intel, profile: mac-x64}
+          - {os: macos-26, profile: mac-arm64}
+          - {os: macos-26-intel, profile: mac-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Regression and resource matrix
+        run: python -X utf8 -B -m unittest discover -s tests
+      - name: Mac native build, unzip, entry point, online and offline inference
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          if [[ "$PROFILE" == mac-arm64 ]]; then
+            test "$(uname -m)" = arm64
+            test "$(sysctl -n hw.optional.arm64)" = 1
+          else
+            test "$(uname -m)" = x86_64
+          fi
+          python desktop/package_macos.py --dest dist
+          ditto -x -k dist/*.zip unpacked
+          app=unpacked/LowSpecLLM.app
+          codesign --verify "$app"
+          "$app/Contents/MacOS/LowSpecLLM" --self-test
+          res="$app/Contents/Resources"
+          SSL_CERT_FILE=/etc/ssl/cert.pem "$res/python/bin/python3.13" -I -B tools/native_smoke.py "$res" "$PROFILE"
+      - name: Windows native build, unzip, online and offline inference
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./desktop/build_desktop.ps1
+          $options = @()
+          $file = 'LowSpecLLM-Lite-x64.zip'
+          if ($env:PROFILE -eq 'win-arm64') {
+            $options += '--arm64'
+            $file = 'LowSpecLLM-win-arm64.zip'
+          }
+          python -X utf8 desktop/package.py --dest dist/LowSpecLLM --zip "dist/$file" @options
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "dist/$file" -DestinationPath unpacked
+          ./unpacked/LowSpecLLM/python/python.exe -X utf8 -B tools/native_smoke.py unpacked/LowSpecLLM $env:PROFILE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LowSpecLLM-${{ matrix.os }}
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    # The maintainer stages and verifies the Windows installer, offline ZIP,
+    # Lite ZIP and test matrix in a draft tied to the exact release commit.
+    needs: native
+    if: github.repository == 'moruoruo/LowSpecLLM' && github.event_name == 'push' && github.ref == 'refs/heads/release-0.6.0' && needs.native.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: LowSpecLLM-*
+          path: tested
+      - name: Check all jobs and pinned files, then promote the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/promote.py

@@ -1,0 +1,118 @@
+name: Apple Silicon retry and release 0.6.0
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: Verify the controller without starting Apple jobs or publishing
+        type: boolean
+        default: false
+concurrency:
+  group: apple-release-060
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+  checks: read
+env:
+  GH_REPO: moruoruo/LowSpecLLM
+  CANDIDATE: b0cbfda8c35cc9d7307556bc006f5ccc85d09a4a
+jobs:
+  plan:
+    name: Check release and capacity
+    if: github.repository == 'moruoruo/LowSpecLLM' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+      ready: ${{ steps.plan.outputs.ready }}
+      halt: ${{ steps.plan.outputs.halt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B .github/test_apple_release.py
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/apple_release.py plan
+
+  apple:
+    name: Test ${{ matrix.os }}
+    needs: plan
+    if: needs.plan.outputs.targets != '' && !inputs.check_only
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.targets) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify native Apple Silicon host
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(uname -m)" = arm64
+          test "$(sysctl -n hw.optional.arm64)" = 1
+          python -c 'import platform; assert platform.machine() == "arm64"'
+      - name: Regression and resource matrix
+        run: python -X utf8 -B -m unittest discover -s tests
+      - name: Native inference
+        run: |
+          set -eu
+          python desktop/package_macos.py --dest dist
+          ditto -x -k dist/LowSpecLLM-macos-arm64.zip unpacked
+          app=unpacked/LowSpecLLM.app
+          codesign --verify "$app"
+          "$app/Contents/MacOS/LowSpecLLM" --self-test
+          res="$app/Contents/Resources"
+          SSL_CERT_FILE=/etc/ssl/cert.pem "$res/python/bin/python3.13" -I -B tools/native_smoke.py "$res" mac-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v060-native-${{ matrix.os }}
+          path: dist/LowSpecLLM-macos-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+  publish:
+    name: Publish
+    needs: [plan, apple]
+    if: always() && !inputs.check_only && needs.plan.result == 'success' && (needs.apple.result == 'success' || needs.plan.outputs.ready == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require six results, verify all assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/apple_release.py publish
+
+  finish:
+    name: Stop timer
+    needs: [plan, publish]
+    if: always() && !inputs.check_only && (needs.publish.result == 'success' || needs.publish.result == 'failure' || needs.plan.outputs.halt == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable apple-release.yml --repo "$GH_REPO"
