@@ -1,4 +1,4 @@
-"""Build a portable x64 tree with pinned assets and no developer configuration."""
+"""Build a portable Windows tree with pinned assets and no developer configuration."""
 import argparse
 from pathlib import Path
 import shutil
@@ -17,22 +17,28 @@ PYTHON = Asset("python-3.14.5-embed-amd64.zip", 12048447,
                "https://www.python.org/ftp/python/3.14.5/python-3.14.5-embed-amd64.zip")
 
 
-def build(dest, cache, offline, include_cpu=False):
+PYTHON_ARM = Asset("python-3.14.5-embed-arm64.zip", 11382137,
+                   "0c078f7646c3b13c2dce0bb690994e431ed5269788803deffb459ee9e78b684e",
+                   "https://www.python.org/ftp/python/3.14.5/python-3.14.5-embed-arm64.zip")
+
+
+def build(dest, cache, offline, include_cpu=False, arm64=False):
     if not (ROOT / 'LowSpecLLM-Desktop.exe').is_file():
         raise ValueError('Build the WPF launcher first.')
     dest.mkdir(parents=True, exist_ok=False)
     for pattern in ("README.md", "LICENSE", "pyproject.toml", "Start-LowSpecLLM.bat",
-                    "LowSpecLLM-Desktop.exe", "desktop/*.ps1", "desktop/*.cs", "desktop/*.nsi", "desktop/*.py",
+                    "LowSpecLLM-Desktop.exe", "desktop/*.ps1", "desktop/*.cs", "desktop/*.swift", "desktop/*.nsi", "desktop/*.py",
                     "lowspecllm/*.py", "lowspecllm/*.ps1", "lowspecllm/static/*.html",
-                    "recipes/*.json", "tests/*.py", "docs/BUILD.md", "docs/TESTING.md", "docs/launcher.png", "docs/licenses/*"):
+                    "recipes/*.json", "tests/*.py", "tools/*.py", "docs/BUILD.md", "docs/TESTING.md", "docs/COMPATIBILITY.md", "docs/launcher.png", "docs/licenses/*"):
         for src in ROOT.glob(pattern):
             to = dest / src.relative_to(ROOT)
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, to)
-    with zipfile.ZipFile(download(PYTHON, cache)) as z:
+    with zipfile.ZipFile(download(PYTHON_ARM if arm64 else PYTHON, cache)) as z:
         z.extractall(dest / "python")
     (dest / "python/python314._pth").write_text("python314.zip\n.\n..\n", encoding="ascii")
-    for name, engine in ENGINES.items():
+    for name in ("cpu", "vulkan"):
+        engine = ENGINES[name]
         if offline or (name == "cpu" and include_cpu):
             unpack_engine(download(engine, cache), dest / "runtime")
     if offline:
@@ -73,13 +79,16 @@ if __name__ == "__main__":
     parser.add_argument("--dest", required=True, type=Path)
     parser.add_argument("--cache", default=ROOT / "workspace/downloads", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--arm64", action="store_true", help="Windows ARM64 portable ZIP")
     parser.add_argument("--zip", type=Path)
     parser.add_argument("--setup", type=Path, help="Build an installer with the CPU runtime")
     parser.add_argument("--makensis", default="makensis.exe")
     args = parser.parse_args()
     if args.offline and args.setup:
         parser.error("Use a separate output tree for the offline ZIP.")
-    build(args.dest, args.cache, args.offline, bool(args.setup))
+    if args.arm64 and (args.offline or args.setup):
+        parser.error("ARM64 uses the portable launcher with on-demand native engines.")
+    build(args.dest, args.cache, args.offline, bool(args.setup), args.arm64)
     if args.setup:
         setup(args.dest, args.setup, args.makensis)
     if args.zip:

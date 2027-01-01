@@ -316,7 +316,7 @@
 <header>
   <div class="brand">
     <div class="logo" aria-hidden="true"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></div>
-    <div><h1>LowSpecLLM <small>0.5</small></h1><p id="topStatusLine" role="status">正在连接本机服务…</p></div>
+    <div><h1>LowSpecLLM <small>0.6</small></h1><p id="topStatusLine" role="status">正在连接本机服务…</p></div>
   </div>
   <nav class="mode-switch" aria-label="工作区">
     <button class="mode-btn" id="stTab4" onclick="goStep(4)">启动</button>
@@ -461,7 +461,7 @@
         <!-- Engine status line (quiet & automatic unless missing!) -->
         <div id="engineAutoBar" style="background:var(--card-2);border:1px solid var(--border);border-radius:10px;padding:11px 15px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;font-size:13px">
           <span id="engineAutoText">正在自动匹配本机推理引擎...</span>
-          <button class="btn-sm" onclick="pickEngineSimple()">⚙ 更换/指定引擎程序 (.exe)</button>
+          <button class="btn-sm" onclick="pickEngineSimple()">⚙ 更换或指定本地引擎</button>
         </div>
 
         <details style="margin:0 0 20px;padding:14px;border:1px solid var(--border);border-radius:12px" id="setupPanel">
@@ -499,7 +499,7 @@
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-hero" id="btnBigStart" onclick="quickStartModel()">▶ 一键启动本地大模型</button>
-            <button class="btn-danger" id="btnBigStop" style="display:none" onclick="stopModelSimple()">⏹ 停止模型（释放显存）</button>
+            <button class="btn-danger" id="btnBigStop" style="display:none" onclick="stopModelSimple()">⏹ 停止模型并释放资源</button>
             <button id="btnGoChatAfterStart" style="display:none;background:var(--cyan);color:#02181d;border:none" onclick="goStep(2)">💬 开始对话 →</button>
           </div>
         </div>
@@ -572,9 +572,9 @@
       </details>
       <div class="grid-2" style="margin-top:14px">
         <div>
-          <label>实时显存与提交内存读数</label>
+          <label>实时内存读数</label>
           <pre id="expTelemetryBox">加载中...</pre>
-          <label>自动生成的底层启动命令 (PowerShell)</label>
+          <label>本机启动命令</label>
           <pre id="expCmdBox">请在「本机模型」选择文件。</pre>
           <label>llama-swap 配置片段</label>
           <pre id="expYamlBox">--</pre>
@@ -651,7 +651,7 @@ const $ = id => document.getElementById(id);
 const put = (id,value) => { $(id).textContent = value || ''; };
 const busy = s => ['preparing','downloading','starting'].includes(s.phase);
 const bytes = n => n >= 1e9 ? +(n/1e9).toFixed(2)+' GB' : n >= 1e6 ? +(n/1e6).toFixed(1)+' MB' : Math.ceil(n/1000)+' KB';
-const engineName = p => p.engine === 'vulkan' ? '显卡加速 · Vulkan' : '处理器 · CPU';
+const engineName = p => p.engine === 'vulkan' ? '显卡加速 · Vulkan' : p.engine === 'metal' ? '统一内存 · Metal' : '处理器 · CPU';
 const contextSize = p => +(p.context_tokens/1024).toFixed(1)+'K';
 const currentPlan = () => plans.find(p => p.id === selection);
 let plans = [], selection = '', showAll = false, scanning = false, posting = false;
@@ -879,7 +879,15 @@ async function loadPlans(manual) {
     const d=await request('/api/plans');
     const h=d.hardware;
     $('machine').hidden=false;
-    put('hwCpu',h.cpu);
+    put('hwCpu',h.cpu+' · '+h.architecture);
+    if (h.os.startsWith('macOS')) {
+      $('btnRestoreIgpu').closest('details').hidden=true;
+      $('enginePreference').options[0].textContent=h.unified_memory?'自动选择 · 优先使用 Metal':'自动选择 · Intel CPU';
+      $('docFile').accept='.txt,.md,.py,.cs,.js,.csv,.json,.log,.cpp,.html';
+      if (!$('docFile').files.length) put('docState','可导入 UTF-8 文本、代码或表格');
+    } else if(h.architecture==='ARM64') {
+      $('enginePreference').options[0].textContent='自动选择 · ARM64 CPU';
+    }
     put('hwGpu',h.gpu+(h.vram_gib?' · '+h.vram_gib+' GiB':''));
     put('hwRam',h.ram_gib+' GiB');
     put('hwDisk',h.free_disk_gib+' GiB');
@@ -1074,7 +1082,7 @@ function renderStep2(discovered, settings) {
   } else if (engines.length > 0) {
     engTxt.innerHTML = `检测到本机引擎，请在右侧选择可信的程序。`;
   } else {
-    engTxt.innerHTML = `⚠️ <strong>尚未找到本地推理引擎 (llama-server.exe / strata.exe)</strong> —— 请点右侧按钮指定引擎位置，或在下方连接本机服务。`;
+    engTxt.innerHTML = `⚠️ <strong>尚未找到本地推理引擎 (llama-server 或 Windows 版 Strata)</strong> —— 请点右侧按钮指定引擎位置，或在下方连接本机服务。`;
   }
 }
 
@@ -1114,7 +1122,7 @@ async function pickExtraGguf() {
 }
 
 async function pickEngineSimple() {
-  toast('请在弹出的窗口中选择 llama-server.exe 或 strata.exe...');
+  toast('请在弹出的窗口中选择 本机推理引擎...');
   const r = await fetch('/api/dialog/pick', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ mode: 'exe' })
@@ -1169,7 +1177,7 @@ async function quickStartModel() {
   if (!SELECTED_GGUF || !SELECTED_ENGINE_EXE) return toast('请先选择模型文件和推理引擎。');
   starting=true;
   const btn = document.getElementById('btnBigStart');
-  btn.textContent = '⏳ 正在启动并装入显存...';
+  btn.textContent = '⏳ 正在加载模型…';
   btn.disabled = true;
   try {
   const r = await fetch('/api/wizard/quick-start', {

@@ -35,7 +35,7 @@ def assemble(recipe, cache):
         app = root / "LowSpecLLM"
         with zipfile.ZipFile(LITE) as source:
             source.extractall(root)
-        for asset in ENGINES.values():
+        for asset in (ENGINES["cpu"], ENGINES["vulkan"]):
             unpack_engine(download(asset, cache), app / "runtime")
         model = download(MODEL, cache)
         files = {f.relative_to(root).as_posix(): f for f in app.rglob("*") if f.is_file()}

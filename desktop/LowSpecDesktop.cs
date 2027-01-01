@@ -74,7 +74,7 @@ namespace LowSpecLLMDesktop
             _projectRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
             using (var sha = SHA256.Create())
                 _instance = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(_projectRoot.ToLowerInvariant()))).Replace("-", "").ToLowerInvariant().Substring(0, 16);
-            Title = "LowSpecLLM 0.5 · 本地大模型";
+            Title = "LowSpecLLM 0.6 · 本地大模型";
             Width = Math.Min(910, SystemParameters.WorkArea.Width);
             Height = Math.Min(735, SystemParameters.WorkArea.Height);
             MinWidth = Math.Min(610, SystemParameters.WorkArea.Width);
@@ -136,7 +136,7 @@ namespace LowSpecLLMDesktop
             }
             DockPanel.SetDock(tools, Dock.Right);
             strip.Children.Add(tools);
-            var logo = LabelText("LowSpecLLM   /   0.5", 17, "#EDF5FF", true);
+            var logo = LabelText("LowSpecLLM   /   0.6", 17, "#EDF5FF", true);
             logo.VerticalAlignment=VerticalAlignment.Center;
             logo.Margin=new Thickness(0);
             strip.Children.Add(logo);
@@ -259,7 +259,7 @@ namespace LowSpecLLMDesktop
             main.Children.Add(_options);
             _options.Children.Add(LabelText("运行设置",21,"#F1F5F9",true));
             _options.Children.Add(LabelText("默认自动匹配硬件。更改在下一次启动生效，较短的上下文可以节省内存。",13,"#ACC0D7"));
-            _enginePref=Picker("自动选择显卡或 CPU","仅使用 CPU");
+            _enginePref=Picker("自动匹配本机硬件","仅使用 CPU");
             _context=Picker("自动选择","2,048","4,096","8,192");
             _idle=InputBox("600");
             _portInput=InputBox("8180");
@@ -553,7 +553,7 @@ namespace LowSpecLLMDesktop
                 var data = await Task.Run(() => ApiRequest("GET","/api/plans",null));
                 var hw = (Json)data["hardware"];
                 _hardware.Text = string.Format("{0}   ·   {1}   ·   内存 {2:0.#} GiB   ·   可用磁盘 {3:0.#} GiB",
-                    Str(hw,"cpu"),Str(hw,"gpu"),Num(hw,"ram_gib"),Num(hw,"free_disk_gib"));
+                    Str(hw,"cpu") + " · " + Str(hw,"architecture"),Str(hw,"gpu"),Num(hw,"ram_gib"),Num(hw,"free_disk_gib"));
                 var job = (Json)data["deployment"];
                 ReadSettings(data);
                 string wanted = Busy(Str(job,"phase")) ? Str(job,"id") : Str(_choice,"id");
@@ -917,7 +917,7 @@ namespace LowSpecLLMDesktop
                         var obj = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(sr.ReadToEnd());
                         return obj != null && obj.ContainsKey("service") && (string)obj["service"] == "LowSpecLLM"
                             && obj.ContainsKey("instance") && (string)obj["instance"] == _instance
-                            && obj.ContainsKey("version") && (string)obj["version"] == "0.5.0";
+                            && obj.ContainsKey("version") && (string)obj["version"] == "0.6.0";
                     }
                 }
             }
@@ -931,7 +931,7 @@ namespace LowSpecLLMDesktop
         {
             for (_port = 8090; _port <= 8099; _port++)
             {
-                Title = "LowSpecLLM 0.5 · " + _baseUrl;
+                Title = "LowSpecLLM 0.6 · " + _baseUrl;
                 var socket = new TcpListener(IPAddress.Loopback, _port);
                 try
                 {
