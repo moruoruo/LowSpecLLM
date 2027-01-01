@@ -29,6 +29,12 @@ class WindowsGraphics(unittest.TestCase):
                      "AMD Radeon RX 7600M XT", "NVIDIA GeForce RTX 4060 Laptop GPU"):
             self.assertFalse(gpu.likely_integrated(name), name)
 
+    def test_headless_renderer_is_not_a_gpu(self):
+        soft = descriptor(0x1414, "Microsoft Basic Render Driver", 8192)
+        localized = descriptor(0x1414, "Microsoft 基本呈现驱动程序", 8192, 2)
+        localized[0].device = 0x008C
+        self.assertEqual(gpu._summarize([soft, localized], {}, {}), [])
+
     def test_dxcore_classification_precedes_name_and_size(self):
         devices = [descriptor(0x1002, "Unrecognized mobile display", 16384, 1),
                    descriptor(0x10de, "Small discrete card", 512, 2),

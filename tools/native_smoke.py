@@ -35,6 +35,7 @@ def smoke(root):
     try:
         plans = api('/api/plans')
         print(plans['hardware'], flush=True)
+        assert plans['hardware']['gpu'] != "Microsoft Basic Render Driver"
         native = native_engine()
         assert native == platform_engine(platform.system(), platform.machine()) and native, native
         plan = next(p for p in plans['plans'] if p['id'] == 'qwen05')

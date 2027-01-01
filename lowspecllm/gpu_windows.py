@@ -164,7 +164,11 @@ def _summarize(adapters, readings, topology):
     rows = []
     for i, (d, luid) in enumerate(adapters):
         info = topology.get(luid, {})
-        if info.get("hardware") is False or not d.name.strip():
+        # Some headless Windows VM images expose the software renderer without
+        # DXGI's software flag or an available DXCore hardware property.
+        if (info.get("hardware") is False or not d.name.strip()
+                or d.name.strip().casefold() in {"microsoft basic render driver", "microsoft basic display adapter"}
+                or (d.vendor == 0x1414 and getattr(d, "device", None) == 0x008C)):
             continue
         item = readings.get(luid, {})
         used = None if item.get("ambiguous") else item.get("Dedicated")
