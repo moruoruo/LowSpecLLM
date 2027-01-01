@@ -29,7 +29,7 @@ def build(dest, cache, offline, include_cpu=False, arm64=False):
     for pattern in ("README.md", "LICENSE", "pyproject.toml", "Start-LowSpecLLM.bat",
                     "LowSpecLLM-Desktop.exe", "desktop/*.ps1", "desktop/*.cs", "desktop/*.nsi", "desktop/*.py",
                     "lowspecllm/*.py", "lowspecllm/*.ps1", "lowspecllm/static/*.html",
-                    "recipes/*.json", "tests/*.py", "tools/*.py", "docs/BUILD.md", "docs/TESTING.md", "docs/launcher.png", "docs/licenses/*"):
+                    "recipes/*.json", "tests/*.py", "tools/*.py", "docs/BUILD.md", "docs/TESTING.md", "docs/COMPATIBILITY.md", "docs/launcher.png", "docs/licenses/*"):
         for src in ROOT.glob(pattern):
             to = dest / src.relative_to(ROOT)
             to.parent.mkdir(parents=True, exist_ok=True)

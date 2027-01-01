@@ -499,7 +499,7 @@
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-hero" id="btnBigStart" onclick="quickStartModel()">▶ 一键启动本地大模型</button>
-            <button class="btn-danger" id="btnBigStop" style="display:none" onclick="stopModelSimple()">⏹ 停止模型（释放显存）</button>
+            <button class="btn-danger" id="btnBigStop" style="display:none" onclick="stopModelSimple()">⏹ 停止模型并释放资源</button>
             <button id="btnGoChatAfterStart" style="display:none;background:var(--cyan);color:#02181d;border:none" onclick="goStep(2)">💬 开始对话 →</button>
           </div>
         </div>
@@ -1177,7 +1177,7 @@ async function quickStartModel() {
   if (!SELECTED_GGUF || !SELECTED_ENGINE_EXE) return toast('请先选择模型文件和推理引擎。');
   starting=true;
   const btn = document.getElementById('btnBigStart');
-  btn.textContent = '⏳ 正在启动并装入显存...';
+  btn.textContent = '⏳ 正在加载模型…';
   btn.disabled = true;
   try {
   const r = await fetch('/api/wizard/quick-start', {

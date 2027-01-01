@@ -189,6 +189,7 @@ def probe_gpus(use_cached_igpu: bool = True) -> dict:
                  vram_source="unknown", temperature_c=None, utilization_pct=None)
             for i, (name, vendor, integrated) in enumerate(devices)]
     return dict(unified_memory=unified, primary_dgpu=None, is_hybrid_dgpu_igpu=False,
+                metal_available=unified and os.getenv("LOWSPECLLM_NO_METAL") != "1",
                 igpus=[a for a in rows if a["integrated"]], dgpus=[a for a in rows if not a["integrated"]],
                 compute_processes=[])
 

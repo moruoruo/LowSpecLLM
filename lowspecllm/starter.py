@@ -437,6 +437,11 @@ class Installer:
                 unpack_engine(archive, self.root / "runtime", cancel)
             report("正在检查运行环境", engine.size)
             _verify_engine(exe.parent, profile, cancel)
+            if profile in ("win-arm64", "mac-x64", "mac-arm64") and not path.exists():
+                # Test the verified binary before spending bandwidth on a multi-GB model.
+                from .runtime import engine_help
+                _check(cancel)
+                engine_help(exe)
             fetch(model, path.parent, engine.size)
             result = dict(phase="ready", file="下载和校验完成", gguf_path=str(path),
                           engine_binary_path=str(exe), downloaded=total, percent=100)

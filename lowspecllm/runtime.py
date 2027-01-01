@@ -56,10 +56,9 @@ def validate_files(engine: str, path: str):
         raise ValueError("Windows 需要 .exe 引擎")
 
 
-def adapt_llama(plan: dict, idle_seconds: int):
-    """Probe only the operator-selected executable, immediately before launching."""
-    args = plan["argv"]
-    proc = subprocess.run([args[0], "--help"], encoding="utf-8", errors="replace", timeout=12,
+def engine_help(executable):
+    """Check that this native build loads on the actual CPU and OS."""
+    proc = subprocess.run([str(executable), "--help"], encoding="utf-8", errors="replace", timeout=12,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if (proc.returncode & 0xffffffff) == 0xC0000135:
@@ -71,6 +70,13 @@ def adapt_llama(plan: dict, idle_seconds: int):
     help_text = proc.stdout
     if proc.returncode or "--host" not in help_text or "--port" not in help_text:
         raise ValueError("无法读取 llama-server 参数，请检查架构、版本和运行库。")
+    return help_text
+
+
+def adapt_llama(plan: dict, idle_seconds: int):
+    """Probe the operator-selected executable immediately before launching."""
+    args = plan["argv"]
+    help_text = engine_help(args[0])
     for arg in ("--cpu-moe", "--no-kv-offload", "--no-mmproj-offload"):
         if arg in args and arg not in help_text:
             raise ValueError(f"当前引擎缺少 {arg}。请选择兼容构建。")

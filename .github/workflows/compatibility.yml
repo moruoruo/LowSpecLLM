@@ -25,6 +25,16 @@ jobs:
       - name: Build standalone Mac app and test loopback entry point
         if: runner.os == 'macOS'
         run: python desktop/package_macos.py --dest dist
+      - name: Also check cross-compilation on Intel
+        if: matrix.os == 'macos-15-intel'
+        run: python desktop/package_macos.py --dest cross --arch arm64
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-15-intel'
+        with:
+          name: Cross-compiled-arm64-static-checks-only
+          path: cross/*.zip
+          compression-level: 0
+          retention-days: 7
       - name: Mac packaged download and inference
         if: runner.os == 'macOS'
         run: |

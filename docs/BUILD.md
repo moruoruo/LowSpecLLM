@@ -1,4 +1,10 @@
-# 构建 Windows x64 版本
+# 构建 Windows 和 macOS 版本
+
+Windows ARM64 使用相同的 WPF 启动器，配套独立的 ARM64 Python。运行完桌面编译命令后执行 `python desktop/package.py --dest build/arm64 --arm64 --zip build/LowSpecLLM-win-arm64.zip`。
+
+在有 Xcode 命令行工具和 Python 3 的 Mac 上运行 `python3 desktop/package_macos.py --dest dist`。脚本按本机架构下载并校验 [Python 独立发行包](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)，编译 Swift 入口，临时签名并运行程序包自检。可选参数 `--arch arm64` 用于 Intel Mac 交叉编译，生成的程序仍需要在目标平台测试。
+
+## Windows x64
 
 Python 3.10+，仅用标准库。桌面端用 Windows 自带 .NET Framework 4.x WPF 编译器。源码模式需自行提供引擎和模型，或运行下载向导。
 

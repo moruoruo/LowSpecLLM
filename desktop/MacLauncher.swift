@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 
 final class Launcher: NSObject, NSApplicationDelegate {
     let process = Process()
@@ -33,6 +34,11 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let ready = temp.appendingPathComponent("address")
         process.executableURL = files.appendingPathComponent("python/bin/python3.13")
         process.arguments = ["-I", "-B", files.appendingPathComponent("mac_entry.py").path, ready.path]
+        if MTLCreateSystemDefaultDevice() == nil {
+            var env = ProcessInfo.processInfo.environment
+            env["LOWSPECLLM_NO_METAL"] = "1"
+            process.environment = env
+        }
         process.terminationHandler = { _ in
             DispatchQueue.main.async {
                 if !self.quitting {
@@ -68,6 +74,15 @@ final class Launcher: NSObject, NSApplicationDelegate {
         if process.isRunning { process.terminate() }
         try? FileManager.default.removeItem(at: temp)
     }
+}
+if CommandLine.arguments.contains("--self-test") {
+    let files = Bundle.main.resourceURL!
+    let probe = Process()
+    probe.executableURL = files.appendingPathComponent("python/bin/python3.13")
+    probe.arguments = ["-I", "-B", files.appendingPathComponent("mac_entry.py").path, "--self-test"]
+    try probe.run()
+    probe.waitUntilExit()
+    exit(probe.terminationStatus)
 }
 let app = NSApplication.shared
 let launcher = Launcher()

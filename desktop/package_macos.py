@@ -23,8 +23,8 @@ def run(*args):
     subprocess.run(list(map(str, args)), check=True)
 
 
-def build(dest):
-    arch = platform.machine()
+def build(dest, arch):
+    arch = arch or platform.machine()
     if sys.platform != "darwin" or arch not in PYTHON:
         raise SystemExit("Build on a native Apple Silicon or Intel Mac")
     target, checksum = PYTHON[arch]
@@ -43,7 +43,7 @@ def build(dest):
             raise ValueError("CPython bundle checksum mismatch")
         run("/usr/bin/tar", "-xzf", archive, "-C", resources)
     for pattern in ("lowspecllm/*.py", "lowspecllm/static/*.html", "recipes/*.json",
-                    "docs/licenses/*", "LICENSE", "README.md"):
+                    "docs/licenses/*", "docs/COMPATIBILITY.md", "LICENSE", "README.md"):
         for source in ROOT.glob(pattern):
             path = resources / source.relative_to(ROOT)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,7 +59,12 @@ def build(dest):
         ROOT / "desktop/MacLauncher.swift", "-o", contents / "MacOS/LowSpecLLM")
     run("/usr/bin/codesign", "--force", "--sign", "-", app)
     run("/usr/bin/codesign", "--verify", app)
-    run(resources / "python/bin/python3.13", "-I", "-B", resources / "mac_entry.py", "--self-test")
+    for executable in (contents / "MacOS/LowSpecLLM", resources / "python/bin/python3.13"):
+        run("xcrun", "lipo", executable, "-verify_arch", arch)
+    if arch == platform.machine():
+        run(contents / "MacOS/LowSpecLLM", "--self-test")
+    else:
+        print("Cross-compiled build. Architecture and signatures only, no native inference test.")
     suffix = "arm64" if arch == "arm64" else "x64"
     run("ditto", "-c", "-k", "--keepParent", app, dest / f"LowSpecLLM-macos-{suffix}.zip")
 
@@ -67,4 +72,6 @@ def build(dest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--dest", type=Path, required=True)
-    build(parser.parse_args().dest.resolve())
+    parser.add_argument("--arch", choices=tuple(PYTHON))
+    args = parser.parse_args()
+    build(args.dest.resolve(), args.arch)

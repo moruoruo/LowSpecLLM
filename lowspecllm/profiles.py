@@ -198,3 +198,4 @@ def configure_mac_backend(plan: dict, backend: str, *, probe: bool = True):
         args.extend(["--device", devices[0]])
     args[args.index("-ngl") + 1] = "99"
     plan["simulation"]["tier_mode"] = plan["tier_mode"] = "metal_shared"
+    plan["simulation"]["estimated_decode_speed"] = "Metal 模式，速度待测"
