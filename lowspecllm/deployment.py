@@ -31,6 +31,8 @@ def describe_hardware(audit, root):
     integrated = gpu.get("igpus") or []
     return {
         "os": audit.get("os", "Windows"),
+        "architecture": audit["cpu"].get("architecture", ""),
+        "unified_memory": bool(gpu.get("unified_memory")),
         "cpu": audit["cpu"].get("name") or "CPU",
         "gpu": card.get("name") or (integrated[0]["name"] if integrated else "CPU 模式"),
         "ram_gib": round(audit["memory"]["total_ram_mib"] / 1024, 1),
@@ -141,7 +143,10 @@ class Deployment:
                          downloaded=0, total=0, speed_bps=0,
                          message=fallback + ("正在准备引擎和模型" if self.current["download_only"]
                                              else "正在准备引擎和模型，完成后将自动启动"))
-            installer.begin(engine, plan["id"])
+            profile = plan.get("runtime_profile", engine)
+            if profile == "vulkan" and engine == "cpu":
+                profile = "cpu"
+            installer.begin(profile, plan["id"])
         while True:
             s = dict(installer.status)
             phase = s.get("phase")
@@ -207,10 +212,10 @@ class Deployment:
                     return
                 except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                     self._checkpoint()
-                    if engine != "vulkan":
+                    if engine not in ("vulkan", "metal"):
                         raise
                     # A missing model cannot be fixed by changing the backend.
-                    if MODELS[model_id].name in str(exc):
+                    if MODELS[model_id].name in str(exc) or (engine == "metal" and self.current["phase"] != "starting"):
                         raise
                     engine = "cpu"
                     fallback = "显卡方案暂不可用，已改用 CPU。"

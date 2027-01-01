@@ -71,7 +71,7 @@ class CatalogPlanner(unittest.TestCase):
 
     def test_unknown_memory_unsupported_os_or_low_space(self):
         for hw in [hardware(free=0), hardware(commit=0), hardware(total=0), hardware(commit=1750),
-                   dict(hardware(), os="Linux"), dict(hardware(), cpu=dict(architecture="ARM64"))]:
+                   dict(hardware(), os="Linux"), dict(hardware(), cpu=dict(architecture="x86"))]:
             self.assertFalse(any(p["available"] for p in self.plans(hw)))
         self.mock_installer.side_effect = lambda *a, **kw: dict(install_fixture(*a, **kw), space_error="安装盘空间不足。")
         self.assertTrue(all("安装盘" in p["reason"] for p in self.plans(hardware())))

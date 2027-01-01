@@ -6,6 +6,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import json
+import sys
 from pathlib import Path
 import time
 import threading
@@ -19,6 +20,7 @@ from typing import Any
 from . import __version__
 from .deployment import Deployment, choose_port
 from .starter import Installer, MODEL, ENGINES
+from .engine_assets import native_engine, engine_layout
 from .retrieval import document_question, recognize
 from .protocols import from_chat, to_chat
 from .autopilot import BackendSupervisor, compile_launch_plan, format_commands
@@ -70,6 +72,8 @@ class AppState:
         self.project_root = project_root
         self.static_dir = Path(__file__).resolve().parent / "static"
         self.recipes_dir = project_root / "recipes"
+        if not self.recipes_dir.is_dir() and sys.platform == "darwin":
+            self.recipes_dir = Path(__file__).resolve().parent.parent / "recipes"
         self.workspace_dir = project_root / "workspace"
         self.spill_dir = self.workspace_dir / "tool_spills"
         self.igpu_dir = self.workspace_dir / "igpu_offload"
@@ -103,9 +107,11 @@ class AppState:
         exe = str(body.get("engine_binary_path", settings["engine_binary_path"]) or "").strip().strip('"')
         preview = bool(body.get("preview_only"))
         eng = ("strata" if Path(exe).name.lower() == "strata.exe" else "llama.cpp") if exe else settings["engine"]
+        cpu_only = (deployment["engine"] == "cpu" if deployment else
+                    "win-cpu-" in Path(exe).parent.name.lower() or sys.platform == "darwin")
         if not preview:
             validate_files(exe, gp)
-            if self.guard.prevent_launch(cpu_only="win-cpu-" in Path(exe).parent.name.lower()):
+            if self.guard.prevent_launch(cpu_only=cpu_only):
                 raise ValueError("资源压力过高，暂缓加载。")
         model = inspect_gguf_file(gp) if gp else build_preset_model_profile(body.get("preset_id") or settings["selected_preset"])
         if eng == "strata" and gp and exe:
@@ -123,7 +129,7 @@ class AppState:
             from .hardware import probe_gpus, probe_system_memory
             audit = dict(audit, gpu=probe_gpus(), memory=probe_system_memory())
         physical_audit = audit
-        if "win-cpu-" in Path(exe).parent.name.lower():
+        if cpu_only or sys.platform == "darwin":
             audit = dict(audit, gpu=dict(audit["gpu"], primary_dgpu=None))
         elif deployment and deployment["engine"] == "vulkan":
             from .profiles import match_vulkan
@@ -136,6 +142,12 @@ class AppState:
         else:
             plan = compile_launch_plan(**params, **{k: settings[k] for k in
                 ("context_tokens", "kv_quant", "offload_vision_to_cpu", "speculative_mtp")})
+        if sys.platform == "darwin" and eng == "llama.cpp":
+            # All Apple Silicon layers share the same RAM pool. Account for the full
+            # model and KV exactly once, regardless of the selected compute device.
+            from .profiles import configure_mac_backend
+            configure_mac_backend(plan, "cpu" if cpu_only else "metal", probe=not preview)
+            plan["powershell_command"], plan["llama_swap_yaml"] = format_commands(plan["argv"], model)
         plan["architecture"] = model.get("architecture")
         if preview:
             return {"model": model, "plan": plan}
@@ -150,7 +162,7 @@ class AppState:
             adapt_llama(plan, settings["idle_seconds"])
         plan["powershell_command"], plan["llama_swap_yaml"] = format_commands(plan["argv"], model)
         result = self.supervisor.start(plan)
-        launch = dict(started=True, process=result, model=model, plan=plan, audit=physical_audit,
+        launch = dict(started=True, process=result, model=model, plan=plan, audit=physical_audit, cpu_only=cpu_only,
                       settings=dict(gguf_path=gp, engine_binary_path=exe, engine=eng, backend_port=port,
                                     context_tokens=plan["simulation"]["context_tokens"],
                                     kv_quant=plan["resolved_kv_quant"], upstream_url=f"http://127.0.0.1:{port}"))
@@ -168,7 +180,10 @@ class AppState:
         self.config.update(launch["settings"])
         self.active_model_id = launch["settings"].get("last_model_id", "")
         self.override_url = None
-        self.guard.set_cpu_mode("win-cpu-" in Path(launch["settings"]["engine_binary_path"]).parent.name.lower())
+        from .hardware import set_monitored_gpu
+        cpu_only = launch.get("cpu_only", False)
+        self.guard.set_cpu_mode(cpu_only)
+        set_monitored_gpu(None if cpu_only else launch["audit"].get("gpu", {}).get("primary_dgpu"))
         self.last_plan, self.last_audit, self.last_bench = launch["plan"], launch["audit"], None
 
 
@@ -364,8 +379,9 @@ def _make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 # Discovery is advisory. A GET must not select or persist a new executable or endpoint.
                 settings["upstream_url"] = state.upstream_url
                 starter = state.project_root / "models" / "starter" / MODEL.name
-                cpu = state.project_root / "runtime" / Path(ENGINES["cpu"].name).stem / "llama-server.exe"
-                if starter.is_file() and cpu.is_file() and not settings.get("gguf_path"):
+                asset = ENGINES.get(native_engine())
+                cpu = (state.project_root / "runtime").joinpath(*engine_layout(asset.name)) if asset else None
+                if starter.is_file() and cpu and cpu.is_file() and not settings.get("gguf_path"):
                     settings.update(gguf_path=str(starter), engine_binary_path=str(cpu), engine="llama.cpp")
                 saved = settings.get("gguf_path")
                 if saved and Path(saved).is_file() and all(m["path"] != saved for m in discovered["models"]):
@@ -428,6 +444,9 @@ def _make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                     state.guard.leave()
 
         def _dispatch(self, route, body):
+            if sys.platform == "darwin" and route in ("/api/igpu/apply", "/api/igpu/restore",
+                                                       "/api/export-igpu-scripts", "/api/document/ocr"):
+                raise ValueError("此操作仅在 Windows 上可用。")
             if route == "/api/deploy":
                 if "id" not in body or set(body) - {"id", "download_only"}:
                     raise ValueError("请只提交方案编号。")
@@ -448,7 +467,7 @@ def _make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                         raise ValueError("已有方案正在部署。")
                     if state.installer.status["phase"] != "running":
                         state.installer = Installer(state.project_root, state.config.get_all()["model_dir"] or None)
-                    result = state.installer.begin(body.get("profile", "cpu"))
+                    result = state.installer.begin(body.get("profile", native_engine()))
                 self._send_json(result, status=202)
                 return
             if route == "/api/settings":
@@ -632,6 +651,8 @@ def _make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                     elif route == "/api/backend/stop":
                         result = state.supervisor.stop()
                         state.active_model_id = ""
+                        from .hardware import set_monitored_gpu
+                        set_monitored_gpu(None)
                         state.guard.set_cpu_mode(False)
                         state.deployment.reset()
                     else:

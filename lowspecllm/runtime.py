@@ -63,10 +63,14 @@ def adapt_llama(plan: dict, idle_seconds: int):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if (proc.returncode & 0xffffffff) == 0xC0000135:
-        raise ValueError("缺少运行库，请安装微软 Visual C++ x64 后重试 → https://aka.ms/vc14/vc_redist.x64.exe")
+        from .engine_assets import native_engine
+        arch = "arm64" if native_engine() == "win-arm64" else "x64"
+        raise ValueError(f"缺少运行库，请安装微软 Visual C++ {arch} 后重试 → https://aka.ms/vc14/vc_redist.{arch}.exe")
+    if proc.returncode == -4 or (proc.returncode & 0xffffffff) == 0xC000001D:
+        raise ValueError("处理器不支持此引擎所需指令，请指定兼容的 llama-server 或连接本机已有服务。")
     help_text = proc.stdout
     if proc.returncode or "--host" not in help_text or "--port" not in help_text:
-        raise ValueError("无法读取 llama-server 参数，请检查版本和所需 DLL。")
+        raise ValueError("无法读取 llama-server 参数，请检查架构、版本和运行库。")
     for arg in ("--cpu-moe", "--no-kv-offload", "--no-mmproj-offload"):
         if arg in args and arg not in help_text:
             raise ValueError(f"当前引擎缺少 {arg}。请选择兼容构建。")

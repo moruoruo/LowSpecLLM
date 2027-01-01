@@ -1,4 +1,4 @@
-"""DXGI identity and PDH adapter-wide byte counters. No process-budget inference."""
+"""DXGI identity, optional DXCore topology and PDH adapter-wide byte counters."""
 import ctypes as c
 import os
 import re
@@ -41,7 +41,8 @@ def _adapters():
                 break
             try:
                 d = _Desc()
-                if _method(p, 10, c.POINTER(_Desc))(p, c.byref(d)) or d.flags & 2:
+                # Ignore software renderers and remote display adapters.
+                if _method(p, 10, c.POINTER(_Desc))(p, c.byref(d)) or d.flags & 3:
                     continue
                 rows.append((d, (d.high, d.low)))
             finally:
@@ -49,6 +50,54 @@ def _adapters():
     finally:
         _method(factory, 2)(factory)
     return rows
+
+
+def _topology(adapters):
+    """Read DXCore IsHardware and IsIntegrated without allocating a graphics device.
+
+    Optional on older Windows. Bind by adapter LUID, never by index or model name.
+    ABI: microsoft/DirectX-Headers include/directx/dxcore_interface.h.
+    """
+    core = c.WinDLL("dxcore.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    factory, props = c.c_void_p(), {}
+    factory_iid = c.create_string_buffer(uuid.UUID("78ee5945-c36e-4b13-a669-005dd11c0f06").bytes_le)
+    adapter_iid = c.create_string_buffer(uuid.UUID("f0db4c7f-fe5a-42a2-bd62-f2a6cf6fc83e").bytes_le)
+    if core.DXCoreCreateAdapterFactory(c.byref(factory_iid), c.byref(factory)):
+        return props
+    try:
+        by_luid = _method(factory, 4, c.c_void_p, c.c_void_p, c.POINTER(c.c_void_p))
+        for _, luid in adapters:
+            high, low = luid
+            identifier = (c.c_uint32 * 2)(low, high)
+            ptr = c.c_void_p()
+            if by_luid(factory, c.byref(identifier), c.byref(adapter_iid), c.byref(ptr)):
+                continue
+            try:
+                get = _method(ptr, 6, c.c_uint32, c.c_size_t, c.c_void_p)
+                row = props[luid] = {}
+                for field, code in (("hardware", 11), ("integrated", 12)):
+                    flag = c.c_bool()
+                    if get(ptr, code, c.sizeof(flag), c.byref(flag)) == 0:
+                        row[field] = flag.value
+            finally:
+                _method(ptr, 2)(ptr)
+    finally:
+        _method(factory, 2)(factory)
+    return props
+
+
+def _record_usage(result, key, name, value):
+    if value < 0:
+        return
+    match = re.fullmatch(r"luid_(0x[\da-f]+)_(0x[\da-f]+)_phys_(\d+)", name, re.I)
+    if not match:
+        return
+    luid = (int(match[1], 16), int(match[2], 16))
+    # A linked multi-node adapter cannot be budgeted from only node zero.
+    row = result.setdefault(luid, {})
+    if match[3] != "0" or key in row:
+        row["ambiguous"] = True
+    row[key] = value
 
 
 def _usage():
@@ -77,10 +126,8 @@ def _usage():
             items = c.cast(buf, c.POINTER(_Item))
             for i in range(min(count.value, len(buf) // c.sizeof(_Item))):
                 item = items[i]
-                match = re.search(r"luid_(0x[\da-f]+)_(0x[\da-f]+)_phys_0$", item.name or "", re.I)
-                if match and item.value.status in (0, 1) and item.value.number >= 0:
-                    luid = tuple(int(part, 16) for part in match.groups())
-                    result.setdefault(luid, {})[key] = item.value.number
+                if item.value.status in (0, 1):
+                    _record_usage(result, key, item.name or "", item.value.number)
     finally:
         pdh.PdhCloseQuery(query)
     return result
@@ -88,10 +135,11 @@ def _usage():
 
 def likely_integrated(name: str) -> bool:
     """Avoid counting an UMA frame buffer as independent model capacity."""
-    label = re.sub(r"\(tm\)|\(r\)|[™®]", "", name.casefold())
+    label = " ".join(re.sub(r"\(tm\)|\(r\)|[™®]", "", name.casefold()).split())
     return bool(re.search(
-        r"radeon\s+(?:\d{3,4}[ms]|graphics|vega\s*\d*)\b|intel\s+(?:iris|uhd|hd graphics|graphics|"
-        r"arc\s+(?:graphics|\d{3}[vt]?\b))|adreno", label))
+        r"radeon (?:\d{3,4}[ms]|graphics|vega\s*\d*|r[347] graphics)\b|"
+        r"intel (?:iris|uhd|hd graphics|graphics|arc (?:graphics|b3[79]0\b|\d{3}[vt]?\b))|adreno", label)
+        and not re.search(r"iris xe max|radeon rx\b", label))
 
 
 def probe_adapters():
@@ -105,17 +153,32 @@ def probe_adapters():
         readings = _usage()
     except (OSError, AttributeError, ValueError):
         readings = {}  # Preserve adapter names even without the PDH counters.
+    try:
+        topology = _topology(adapters)
+    except (OSError, AttributeError, ValueError):
+        topology = {}
+    return _summarize(adapters, readings, topology)
+
+
+def _summarize(adapters, readings, topology):
     rows = []
     for i, (d, luid) in enumerate(adapters):
+        info = topology.get(luid, {})
+        if info.get("hardware") is False or not d.name.strip():
+            continue
         item = readings.get(luid, {})
-        used = item.get("Dedicated")
+        used = None if item.get("ambiguous") else item.get("Dedicated")
         total = d.dedicated >> 20
-        vendor = {0x10de: "NVIDIA", 0x1002: "AMD", 0x8086: "Intel"}.get(d.vendor, "GPU")
-        integrated = total < 1024 or likely_integrated(d.name)
+        vendor = {0x10de: "NVIDIA", 0x1002: "AMD", 0x8086: "Intel", 0x5143: "Qualcomm"}.get(d.vendor, "GPU")
+        integrated = info.get("integrated")
+        source = "dxcore" if integrated is not None else "heuristic"
+        if integrated is None:
+            integrated = total < 1024 or likely_integrated(d.name)
         rows.append(dict(name=d.name, index=str(i), vendor=vendor, luid="%08x:%08x" % luid,
+                         topology_source=source,
                          integrated=integrated, vram_total_mib=total, vram_used_mib=(used or 0) >> 20,
                          vram_free_mib=max(0, d.dedicated - used) >> 20 if used is not None else 0,
-                         shared_used_mib=item["Shared"] >> 20 if "Shared" in item else None,
+                         shared_used_mib=item["Shared"] >> 20 if "Shared" in item and not item.get("ambiguous") else None,
                          vram_source="dxgi+pdh" if used is not None else "unknown",
                          driver_version="", compute_cap="", temperature_c=0, utilization_pct=0))
     return rows

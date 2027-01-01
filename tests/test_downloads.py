@@ -170,7 +170,7 @@ class Downloads(unittest.TestCase):
         self.assertFalse(info["installed"])
 
 
-@unittest.skipUnless(os.name == "nt", "Windows x64 portable installer")
+@unittest.skipUnless(os.name == "nt" and starter.native_engine() == "cpu", "Windows x64 portable installer")
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

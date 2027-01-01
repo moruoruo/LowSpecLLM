@@ -1,0 +1,27 @@
+name: Native compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [hardware-compatibility]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm, macos-15, macos-15-intel, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Regression tests
+        run: python -X utf8 -B -m unittest discover -s tests
+      - name: Native download and inference
+        if: ${{ !cancelled() }}
+        run: python -X utf8 -B tools/native_smoke.py

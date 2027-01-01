@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lowspecllm"
-version = "0.5.0"
+version = "0.6.0"
 description = "System-level VRAM/RAM squeeze doctor, dynamic memory-tier autopilot, and quantized-model productivity gateway for 4GB-12GB VRAM Windows PCs."
 readme = "README.md"
 license = { text = "MIT" }

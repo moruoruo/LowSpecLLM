@@ -8,6 +8,7 @@ Zero external dependencies (pure Python stdlib + Win32 ctypes + OS tools).
 from __future__ import annotations
 
 import ctypes
+import csv
 from ctypes import wintypes
 import datetime as dt
 import json
@@ -49,7 +50,8 @@ DIRECTX_GPU_PREFS_KEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
 
 _STATIC_CACHE_LOCK = threading.Lock()
 _CACHED_CPU: dict[str, Any] | None = None
-_CACHED_IGPUS: list[dict[str, Any]] | None = None
+_CACHED_VIDEO: tuple[float, list[dict[str, Any]], list[dict[str, Any]]] | None = None
+_MONITORED_GPU: dict[str, Any] | None = None
 _CACHED_DISKS: tuple[float, list[dict[str, Any]]] | None = None
 
 
@@ -106,13 +108,29 @@ def _run_cmd(args: list[str], timeout: float = 6.0) -> tuple[int, str]:
         return -1, str(exc)
 
 
+def native_arch() -> str:
+    """Detect the OS architecture even under x86/x64 emulation on Windows ARM64."""
+    if os.name != "nt":
+        return platform.machine()
+    try:
+        process, native = wintypes.USHORT(), wintypes.USHORT()
+        query = ctypes.windll.kernel32.IsWow64Process2
+        if query(wintypes.HANDLE(-1), ctypes.byref(process), ctypes.byref(native)):
+            names = {0xAA64: "ARM64", 0x8664: "AMD64", 0x014C: "x86", 0x01C4: "ARM"}
+            if native.value in names:
+                return names[native.value]
+    except (AttributeError, OSError):
+        pass
+    return os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()
+
+
 def probe_system_memory() -> dict[str, Any]:
     """Probe physical RAM, Windows Commit Limit, Commit Charge, Pagefile, and WDDM cap (< 1ms)."""
     if os.name == "nt":
         mem = _MEMORYSTATUSEX()
         mem.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
-            raise ctypes.WinError()
+            mem = _MEMORYSTATUSEX()  # GetPerformanceInfo below is an independent fallback.
 
         total_phys_mib = int(mem.ullTotalPhys // (1024 * 1024))
         avail_phys_mib = int(mem.ullAvailPhys // (1024 * 1024))
@@ -121,8 +139,15 @@ def probe_system_memory() -> dict[str, Any]:
 
         perf = _PERFORMANCE_INFORMATION()
         perf.cb = ctypes.sizeof(_PERFORMANCE_INFORMATION)
-        if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(perf), perf.cb):
+        try:
+            valid = ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(perf), perf.cb)
+        except (OSError, AttributeError):
+            valid = False
+        if valid and perf.PageSize:
             page_size = int(perf.PageSize)
+            if not total_phys_mib:
+                total_phys_mib = perf.PhysicalTotal * page_size >> 20
+                avail_phys_mib = perf.PhysicalAvailable * page_size >> 20
             commit_limit_mib = int((perf.CommitLimit * page_size) // (1024 * 1024))
             commit_used_mib = int((perf.CommitTotal * page_size) // (1024 * 1024))
             commit_peak_mib = int((perf.CommitPeak * page_size) // (1024 * 1024))
@@ -217,8 +242,8 @@ def probe_disks() -> list[dict[str, Any]]:
     return list(drives)
 
 
-def _probe_nvidia_fast() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Query live NVIDIA dGPU VRAM, utilization, temperature, and compute apps (< 45ms)."""
+def _probe_nvidia_fast(*, telemetry=False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read NVIDIA board-wide memory. Older drivers may lack optional fields."""
     dgpu_list: list[dict[str, Any]] = []
     vram_processes: list[dict[str, Any]] = []
     if os.name == "nt":
@@ -230,40 +255,39 @@ def _probe_nvidia_fast() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if not nvsmi:
         return dgpu_list, vram_processes
 
-    rc, out = _run_cmd(
-        [
-            nvsmi,
-            "--query-gpu=index,name,memory.total,memory.used,memory.free,driver_version,compute_cap,temperature.gpu,utilization.gpu",
-            "--format=csv,noheader,nounits",
-        ],
-        timeout=3.0,
-    )
+    required = "index,name,memory.total,memory.used,memory.free,driver_version"
+    fields = required if telemetry else required + ",compute_cap,temperature.gpu,utilization.gpu"
+
+    def query(names):
+        return _run_cmd([nvsmi, "--query-gpu=" + names, "--format=csv,noheader,nounits"],
+                        timeout=0.9 if telemetry else 2.5)
+
+    rc, out = query(fields)
+    if rc > 0 and fields != required:
+        rc, out = query(required)
     if rc == 0 and out:
-        for line in out.splitlines():
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) >= 6:
-                try:
-                    total_mib = int(float(parts[2]))
-                    used_mib = int(float(parts[3]))
-                    free_mib = int(float(parts[4]))
-                except ValueError:
-                    continue
-                util = parts[8] if len(parts) > 8 else "0"
-                dgpu_list.append(
-                    {
-                        "index": parts[0],
-                        "vendor": "NVIDIA",
-                        "vram_source": "nvidia-smi",
-                        "name": parts[1],
-                        "vram_total_mib": total_mib,
-                        "vram_used_mib": used_mib,
-                        "vram_free_mib": free_mib,
-                        "driver_version": parts[5],
-                        "compute_cap": parts[6] if len(parts) > 6 else "",
-                        "temperature_c": int(float(parts[7])) if len(parts) > 7 and parts[7].replace(".", "", 1).isdigit() else 0,
-                        "utilization_pct": int(float(util)) if util.replace(".", "", 1).isdigit() else 0,
-                    }
-                )
+        for parts in csv.reader(out.splitlines(), skipinitialspace=True):
+            parts = [v.strip() for v in parts]
+            if len(parts) < 6 or not parts[0].isdigit() or not parts[1]:
+                continue
+            try:
+                total, used, free = (int(float(t)) for t in parts[2:5])
+            except (ValueError, OverflowError):
+                continue
+            if total <= 0 or min(used, free) < 0 or max(used, free) > total:
+                continue
+            temp = parts[7] if len(parts) > 7 else ""
+            util = parts[8] if len(parts) > 8 else ""
+            dgpu_list.append(dict(
+                index=parts[0], vendor="NVIDIA", name=parts[1], integrated=False,
+                vram_source="nvidia-smi", vram_total_mib=total, vram_used_mib=used,
+                vram_free_mib=min(free, total - used), driver_version=parts[5],
+                compute_cap=parts[6] if len(parts) > 6 else "",
+                temperature_c=int(float(temp)) if temp.replace(".", "", 1).isdecimal() else 0,
+                utilization_pct=int(float(util)) if util.replace(".", "", 1).isdecimal() else 0,
+            ))
+    if telemetry or not dgpu_list:
+        return dgpu_list, vram_processes
 
     rc_p, out_p = _run_cmd(
         [
@@ -290,13 +314,13 @@ def _probe_nvidia_fast() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
 def _probe_static_video_controllers() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Enumerate Windows video controllers once and cache iGPUs + non-NVIDIA dGPUs."""
-    global _CACHED_IGPUS
+    global _CACHED_VIDEO
     igpu_list: list[dict[str, Any]] = []
     fallback_dgpus: list[dict[str, Any]] = []
     if os.name == "nt":
         ps_cmd = (
             "Get-CimInstance Win32_VideoController | "
-            "Select-Object Name,AdapterCompatibility,AdapterRAM,DriverVersion | "
+            "Select-Object Name,AdapterCompatibility,DriverVersion | "
             "ConvertTo-Json -Compress"
         )
         rc, out = _run_cmd(["powershell", "-NoProfile", "-Command", ps_cmd], timeout=8.0)
@@ -305,6 +329,8 @@ def _probe_static_video_controllers() -> tuple[list[dict[str, Any]], list[dict[s
                 raw = json.loads(out)
                 controllers = raw if isinstance(raw, list) else [raw]
                 for ctrl in controllers:
+                    if not isinstance(ctrl, dict):
+                        continue
                     name = str(ctrl.get("Name") or "").strip()
                     compat = str(ctrl.get("AdapterCompatibility") or "").strip()
                     lname = name.lower()
@@ -316,19 +342,22 @@ def _probe_static_video_controllers() -> tuple[list[dict[str, Any]], list[dict[s
                     if likely_integrated(name):
                         igpu_list.append(
                             {
-                                "vendor": compat or ("AMD" if "amd" in lname or "radeon" in lname else "Intel"),
+                                "vendor": compat or ("Qualcomm" if "adreno" in lname else
+                                                    "AMD" if "amd" in lname or "radeon" in lname else "Intel"),
                                 "name": name,
+                                "integrated": True,
                                 "driver_version": str(ctrl.get("DriverVersion") or ""),
                             }
                         )
-                    elif any(k in lname.replace("(tm)", "") for k in ("radeon rx", "arc a", "arc b", "geforce")):
-                        adapter_ram = int(ctrl.get("AdapterRAM") or 0) // (1024 * 1024)
+                    else:
+                        # Win32_VideoController.AdapterRAM truncates to DWORD. Never plan from it.
                         fallback_dgpus.append(
                             {
-                                "index": "0",
-                                "vendor": compat or "GPU",
+                                "index": str(len(fallback_dgpus)),
+                                "vendor": "NVIDIA" if "nvidia" in lname else (compat or "GPU"),
                                 "name": name,
-                                "vram_total_mib": adapter_ram,
+                                "integrated": False,
+                                "vram_total_mib": 0,
                                 "vram_used_mib": 0,
                                 "vram_free_mib": 0,
                                 "vram_source": "unknown",
@@ -341,57 +370,90 @@ def _probe_static_video_controllers() -> tuple[list[dict[str, Any]], list[dict[s
             except json.JSONDecodeError:
                 pass
     with _STATIC_CACHE_LOCK:
-        _CACHED_IGPUS = igpu_list
+        _CACHED_VIDEO = (time.monotonic(), igpu_list, fallback_dgpus)
     return igpu_list, fallback_dgpus
 
 
-def probe_gpus(use_cached_igpu: bool = True) -> dict[str, Any]:
-    """Probe discrete NVIDIA/AMD GPUs and integrated Intel/AMD GPUs."""
-    dgpu_list, vram_processes = _probe_nvidia_fast()
-    adapters = probe_adapters()
-    igpu_list = [row for row in adapters if row["integrated"]]
-    for row in adapters:
-        if row["integrated"]:
-            continue
-        if row["vendor"] == "NVIDIA" and dgpu_list and dgpu_list[0]["vendor"] == "NVIDIA":
-            matches = [gpu for gpu in dgpu_list if gpu["name"] == row["name"]]
-            if len(matches) == 1 and sum(a["name"] == row["name"] for a in adapters) == 1:
-                matches[0].update(luid=row["luid"], shared_used_mib=row["shared_used_mib"])
-            continue
-        dgpu_list.append(row)
-    if not adapters:
-        with _STATIC_CACHE_LOCK:
-            cached = _CACHED_IGPUS if use_cached_igpu and dgpu_list else None
-        if cached is None:
-            igpu_list, fallback = _probe_static_video_controllers()
-            dgpu_list = dgpu_list or fallback
-        else:
-            igpu_list = list(cached)
+def _gpu_key(name):
+    return "".join(name.casefold().removeprefix("nvidia ").replace("(tm)", "").replace("(r)", "").split())
 
-    dgpu_list.sort(key=lambda d: (d["vram_free_mib"], d["vram_total_mib"]), reverse=True)
-    primary_dgpu = dgpu_list[0] if dgpu_list else None
-    is_hybrid = bool(primary_dgpu and igpu_list)
+
+def _merge_cards(adapters, nv):
+    """Prefer nvidia-smi for each uniquely identified NVIDIA adapter. Never add capacities."""
+    result = []
+    native = [a for a in adapters if a["vendor"] == "NVIDIA"]
+    for row in adapters:
+        if row.get("integrated"):
+            continue
+        if row["vendor"] == "NVIDIA":
+            key = _gpu_key(row["name"])
+            matches = [n for n in nv if _gpu_key(n["name"]) == key]
+            if len(matches) == 1 and sum(_gpu_key(a["name"]) == key for a in native) == 1:
+                # Preserve the DXGI display name for Vulkan matching.
+                row = {**row, **matches[0], "name": row["name"]}
+        result.append(row)
+    for n in nv:
+        if not any(_gpu_key(a["name"]) == _gpu_key(n["name"]) for a in native):
+            result.append(n)
+    return sorted(result, key=lambda d: (d["vram_free_mib"], d["vram_total_mib"]), reverse=True)
+
+
+def probe_gpus(use_cached_igpu: bool = True) -> dict[str, Any]:
+    """Collect integrated and discrete devices without treating shared memory as VRAM."""
+    nv, processes = _probe_nvidia_fast()
+    adapters = probe_adapters()
+    if adapters:
+        igpus = [row for row in adapters if row["integrated"]]
+    else:
+        with _STATIC_CACHE_LOCK:
+            cache = _CACHED_VIDEO if use_cached_igpu else None
+        if cache and time.monotonic() - cache[0] < 30:
+            igpus, adapters = cache[1:]
+        else:
+            igpus, adapters = _probe_static_video_controllers()
+    cards = _merge_cards(adapters, nv)
     return {
-        "is_hybrid_dgpu_igpu": is_hybrid,
-        "primary_dgpu": primary_dgpu,
-        "dgpus": dgpu_list,
-        "igpus": igpu_list,
-        "compute_processes": vram_processes,
+        "is_hybrid_dgpu_igpu": bool(cards and igpus),
+        "primary_dgpu": cards[0] if cards else None,
+        "dgpus": cards,
+        "igpus": list(igpus),
+        "compute_processes": processes,
     }
+
+
+def set_monitored_gpu(gpu: dict[str, Any] | None) -> None:
+    """Pin telemetry to the card selected at launch. Clear it when a managed process stops."""
+    global _MONITORED_GPU
+    if os.name == "nt":
+        with _STATIC_CACHE_LOCK:
+            _MONITORED_GPU = dict(gpu) if gpu else None
+
+
+def _tracked_card(cards, target):
+    if not target:
+        return cards[0] if cards else None
+    if target.get("luid"):
+        return next((d for d in cards if d.get("luid") == target["luid"]), None)
+    matches = [d for d in cards if _gpu_key(d["name"]) == _gpu_key(target.get("name", ""))]
+    return matches[0] if len(matches) == 1 else None
 
 
 def probe_fast_telemetry() -> dict[str, Any]:
     """Sample adapter usage and OS memory independently of the desktop UI."""
     mem = probe_system_memory()
     adapters = probe_adapters()
-    dgpus = [row for row in adapters if not row["integrated"]]
-    procs = []
-    if not dgpus or dgpus[0]["vram_source"] == "unknown":
-        nv, procs = _probe_nvidia_fast()
-        dgpus = nv or dgpus
-    dgpu = max(dgpus, key=lambda d: (d["vram_free_mib"], d["vram_total_mib"]), default=None)
+    with _STATIC_CACHE_LOCK:
+        target = _MONITORED_GPU
+    cards = _merge_cards(adapters, [])
+    dgpu = _tracked_card(cards, target)
+    if ((not adapters and (not target or target.get("vendor") == "NVIDIA"))
+            or (dgpu and dgpu["vram_source"] == "unknown" and dgpu["vendor"] == "NVIDIA")
+            or (not dgpu and target and target.get("vendor") == "NVIDIA")):
+        nv, _ = _probe_nvidia_fast(telemetry=True)
+        dgpu = _tracked_card(_merge_cards(adapters, nv), target)
     return {
         "adapters": adapters,
+        "monitored_luid": dgpu.get("luid") if dgpu else None,
         "vram_source": dgpu.get("vram_source", "unknown") if dgpu else "unknown",
         "timestamp": dt.datetime.now().strftime("%H:%M:%S"),
         "vram_total_mib": dgpu["vram_total_mib"] if dgpu else 0,
@@ -406,7 +468,7 @@ def probe_fast_telemetry() -> dict[str, Any]:
         "commit_used_mib": mem["commit_used_mib"],
         "commit_avail_mib": mem["avail_commit_mib"],
         "safe_pagelocked_pool_mib": mem["safe_pagelocked_pool_mib"],
-        "compute_processes": procs,
+        "compute_processes": [],
     }
 
 
@@ -598,7 +660,7 @@ def probe_cpu() -> dict[str, Any]:
 
     logical = os.cpu_count() or 1
     physical = max(1, logical // 2)
-    arch = platform.machine()
+    arch = native_arch()
     name = arch or "CPU"
     if os.name == "nt":
         import winreg
@@ -865,3 +927,8 @@ def open_native_file_dialog(mode: str = "gguf", initial_dir: str = "") -> str:
         )
     rc, out = _run_cmd(["powershell", "-NoProfile", "-STA", "-Command", ps], timeout=120.0)
     return out.splitlines()[-1].strip() if (rc == 0 and out) else ""
+
+
+if platform.system() == "Darwin":
+    from .macos import (native_arch, open_native_file_dialog, probe_cpu, probe_fast_telemetry,
+                        probe_gpus, probe_system_memory, run_squeeze_audit)

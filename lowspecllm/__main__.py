@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--upstream", default=None, help="Upstream llama-server/Strata URL")
     p_serve.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
 
-    p_audit = sub.add_parser("audit", help="Run a non-destructive Windows dGPU/iGPU/WDDM/Commit Squeeze Audit")
+    p_audit = sub.add_parser("audit", help="Inspect local Windows or macOS hardware")
     p_audit.add_argument("--json", action="store_true", help="Output raw JSON")
     p_audit.add_argument("--export-igpu", metavar="DIR", help="Export safe iGPU offload PowerShell & backup scripts")
 
@@ -55,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             dgpu = (audit["gpu"].get("primary_dgpu") or {})
             mem = audit["memory"]
+            if mem.get("commit_source") == "ram_estimate":
+                print(audit["tier"]["tier_name_zh"], audit["cpu"]["name"])
+                print(f"预计可用内存 {mem['avail_ram_mib']} / {mem['total_ram_mib']} MiB")
+                print(audit.get("engine_error") or audit["findings"][0]["action_zh"])
+                return
             print(f"=== LowSpecLLM Squeeze Audit (Score: {audit['squeeze_score']}/100) ===")
             print(f"Tier     : {audit['tier']['tier_name_zh']}")
             print(f"CPU      : {audit['cpu']['name']} ({audit['cpu']['physical_cores']}C/{audit['cpu']['logical_threads']}T)")

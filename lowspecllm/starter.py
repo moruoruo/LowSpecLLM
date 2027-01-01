@@ -1,13 +1,14 @@
-"""Pinned Windows x64 installer. Callers supply only a profile and a model ID."""
+"""Pinned native engine installer. Callers supply only a profile and a model ID."""
 from __future__ import annotations
 
 import hashlib
 import http.client
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
+import stat
+import tarfile
 import tempfile
 import threading
 import time
@@ -16,23 +17,9 @@ import urllib.request
 import zipfile
 
 from .catalog import Asset, MODELS
+from .engine_assets import ENGINES, TREES as _TREES, engine_layout, native_engine
 
 MODEL = MODELS["qwen05"]  # Compatibility with the offline packager and legacy API.
-_GH = "https://github.com/ggml-org/llama.cpp/releases/download/b13689/"
-ENGINES = {}
-for _name, _size, _digest in (
-    ("cpu", 27771354, "31a6fbf02585597785f319d1b2a2a28e23af658fb9e9bd67637d7ce36463ed03"),
-    ("vulkan", 31168276, "3511cbf8e60bcaa85bc11d5ad52ac5f1524992f76ff96f260975c1d8215c00f5"),
-):
-    _file = f"llama-b13689-bin-win-{_name}-x64.zip"
-    ENGINES[_name] = Asset(_file, _size, _digest, _GH + _file)
-
-# Unpacked size and digest of the sorted (name + NUL + binary SHA-256) records
-# from the pinned releases. Portable installs need no ZIP or network to verify.
-_TREES = {
-    "cpu": (72817437, "2004961ce82706932b5b3ceab4063ccedffc4eaaf6f8706d127c0f7ab37facf9"),
-    "vulkan": (81343261, "440c2263f6324879400651a87ac4005f3f4217271a18116433bc3d47e16f2ddf"),
-}
 _RESERVE = 256 << 20
 
 
@@ -64,7 +51,7 @@ def _remaining(path, size):
 
 def _validate(profile, model_id):
     if not isinstance(profile, str) or profile not in ENGINES:
-        raise ValueError("请选择 CPU 或 Vulkan 运行方式。")
+        raise ValueError("请选择当前系统支持的运行方式。")
     if not isinstance(model_id, str) or model_id not in MODELS:
         raise ValueError("请选择列表中的模型。")
 
@@ -130,7 +117,8 @@ def install_info(root, profile="cpu", model_id="qwen05", model_dir=None):
     model, engine = MODELS[model_id], ENGINES[profile]
     folder = root / "models" / "starter" if model_dir is None else Path(model_dir)
     path = folder / model.name
-    exe = root / "runtime" / Path(engine.name).stem / "llama-server.exe"
+    directory, binary = engine_layout(engine.name)
+    exe = root / "runtime" / directory / binary
     archive = root / "workspace" / "downloads" / engine.name
     unpacked = exe.is_file()
     model_present = path.is_file() and path.stat().st_size == model.size
@@ -245,41 +233,128 @@ def download(asset, folder, notify=lambda *a: None, opener=None, *, cancel=None,
     return target
 
 
-def unpack_engine(archive, folder, cancel=None):
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / archive.stem
-    with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory(dir=folder) as scratch:
+_ARCHIVE_LIMIT = 256 << 20
+
+
+def _safe_name(name):
+    if (not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,179}", name)
+            or name.endswith(".")
+            or name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL",
+                                             *(f"COM{i}" for i in range(1, 10)),
+                                             *(f"LPT{i}" for i in range(1, 10))}):
+        raise ValueError("无效的归档文件名。")
+
+
+def _unpack_zip(archive, stage, cancel):
+    with zipfile.ZipFile(archive) as z:
         members = z.infolist()
-        if len(members) > 256 or sum(m.file_size for m in members) > 256 << 20:
+        if len(members) > 256 or sum(m.file_size for m in members) > _ARCHIVE_LIMIT:
             raise ValueError("推理引擎归档超出限制。")
-        stage = Path(scratch) / "engine"
-        stage.mkdir()
+        seen = set()
         for m in members:
             _check(cancel)
-            if not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", m.filename):
-                raise ValueError("无效的归档文件名。")
+            _safe_name(m.filename)
+            if (m.filename.casefold() in seen or m.orig_filename != m.filename
+                    or stat.S_IFMT(m.external_attr >> 16) not in (0, stat.S_IFREG)):
+                raise ValueError("引擎归档含重复文件或特殊条目。")
+            seen.add(m.filename.casefold())
             with z.open(m) as source, (stage / m.filename).open("xb") as dest:
                 shutil.copyfileobj(source, dest)
-        if not (stage / "llama-server.exe").is_file():
-            raise ValueError("缺少 llama-server.exe。")
+
+
+def _unpack_mac(archive, stage, cancel):
+    # Official bundles have one directory. Mach-O binaries use @loader_path, so
+    # retain all adjacent libraries and aliases, without installing symlinks.
+    top = archive.name.split("-bin-")[0]
+    if not re.fullmatch(r"llama-b[0-9]+", top):
+        raise ValueError("无效的 macOS 引擎包名。")
+    aliases, sizes, seen = {}, {}, set()
+    total = 0
+    with tarfile.open(archive, "r|gz") as tar:
+        for index, m in enumerate(tar):
+            _check(cancel)
+            total += m.size
+            if index >= 256 or total > _ARCHIVE_LIMIT or m.size < 0:
+                raise ValueError("推理引擎归档超出限制。")
+            if m.isdir() and m.name == top:
+                continue
+            parent, _, name = m.name.partition("/")
+            _safe_name(name)
+            if parent != top or name.casefold() in seen:
+                raise ValueError("引擎归档目录无效或文件名重复。")
+            seen.add(name.casefold())
+            if m.issym():
+                _safe_name(m.linkname)
+                if not name.endswith(".dylib") or not m.linkname.endswith(".dylib"):
+                    raise ValueError("仅支持同一目录的动态库别名。")
+                aliases[name] = m.linkname
+            elif m.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not m.issparse():
+                file = stage / name
+                with tar.extractfile(m) as source, file.open("xb") as dest:
+                    shutil.copyfileobj(source, dest)
+                file.chmod(0o755 if name == "llama-server" or m.mode & 0o111 else 0o644)
+                sizes[name] = m.size
+            else:
+                raise ValueError("不允许特殊文件或嵌套目录。")
+    for name, target in aliases.items():
         _check(cancel)
-        if target.exists():
-            if ({f.name for f in stage.iterdir()} != {f.name for f in target.iterdir()}
-                    or any(digest(f, cancel) != digest(target / f.name, cancel) for f in stage.iterdir())):
-                raise ValueError("引擎目录校验失败，请先移走旧目录。")
-        else:
-            stage.rename(target)
-    return target / "llama-server.exe"
+        chain = set()
+        while target in aliases:
+            if target in chain:
+                raise ValueError("动态库别名形成循环。")
+            chain.add(target)
+            target = aliases[target]
+        if target not in sizes:
+            raise ValueError("动态库别名缺少目标文件。")
+        total += sizes[target]
+        if total > _ARCHIVE_LIMIT:
+            raise ValueError("推理引擎归档超出限制。")
+        try:
+            os.link(stage / target, stage / name)
+        except OSError:  # E.g. external exFAT volumes.
+            shutil.copy2(stage / target, stage / name)
 
 
-def _verify_engine(folder, profile, cancel):
+def _manifest(folder, cancel):
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("引擎目录无效。")
     manifest = hashlib.sha256()
     for path in sorted(folder.iterdir(), key=lambda p: p.name):
         if path.is_symlink() or not path.is_file():
             raise ValueError("引擎目录有额外内容，请先移走旧目录。")
         manifest.update((path.name + "\0").encode() + bytes.fromhex(digest(path, cancel)))
-    if manifest.hexdigest() != _TREES[profile][1]:
+    return manifest.hexdigest()
+
+
+def unpack_engine(archive, folder, cancel=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    directory, binary = engine_layout(archive.name)
+    target = folder / directory
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        stage = Path(scratch) / "engine"
+        stage.mkdir()
+        if archive.name.endswith(".tar.gz"):
+            _unpack_mac(archive, stage, cancel)
+        else:
+            _unpack_zip(archive, stage, cancel)
+        if not (stage / binary).is_file():
+            raise ValueError(f"缺少 {binary}。")
+        _check(cancel)
+        if target.exists():
+            if _manifest(stage, cancel) != _manifest(target, cancel):
+                raise ValueError("引擎目录校验失败，请先移走旧目录。")
+        else:
+            stage.rename(target)
+    return target / binary
+
+
+def _verify_engine(folder, profile, cancel):
+    if _manifest(folder, cancel) != _TREES[profile][1]:
         raise ValueError(f"引擎校验失败，请先移走 runtime 下的 {folder.name} 目录再试。")
+    if profile.startswith("mac-") and os.name == "posix":
+        server = folder / "llama-server"
+        if not os.access(server, os.X_OK):
+            raise ValueError("引擎没有执行权限，请将程序安装到允许执行的位置并保留文件权限。")
 
 
 class Installer:
@@ -292,8 +367,9 @@ class Installer:
 
     def begin(self, profile="cpu", model_id="qwen05"):
         _validate(profile, model_id)
-        if os.name != "nt" or platform.machine().lower() not in ("amd64", "x86_64"):
-            raise ValueError("自动部署需要 Windows x64。")
+        native = native_engine()
+        if profile != native and not (native == "cpu" and profile == "vulkan"):
+            raise ValueError("所选引擎与本机系统或处理器不匹配，请重新检测。")
         with self.lock:
             if self.status["phase"] == "running":
                 return self.status

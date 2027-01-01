@@ -74,7 +74,7 @@ namespace LowSpecLLMDesktop
             _projectRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
             using (var sha = SHA256.Create())
                 _instance = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(_projectRoot.ToLowerInvariant()))).Replace("-", "").ToLowerInvariant().Substring(0, 16);
-            Title = "LowSpecLLM 0.5 · 本地大模型";
+            Title = "LowSpecLLM 0.6 · 本地大模型";
             Width = Math.Min(910, SystemParameters.WorkArea.Width);
             Height = Math.Min(735, SystemParameters.WorkArea.Height);
             MinWidth = Math.Min(610, SystemParameters.WorkArea.Width);
@@ -136,7 +136,7 @@ namespace LowSpecLLMDesktop
             }
             DockPanel.SetDock(tools, Dock.Right);
             strip.Children.Add(tools);
-            var logo = LabelText("LowSpecLLM   /   0.5", 17, "#EDF5FF", true);
+            var logo = LabelText("LowSpecLLM   /   0.6", 17, "#EDF5FF", true);
             logo.VerticalAlignment=VerticalAlignment.Center;
             logo.Margin=new Thickness(0);
             strip.Children.Add(logo);
@@ -917,7 +917,7 @@ namespace LowSpecLLMDesktop
                         var obj = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(sr.ReadToEnd());
                         return obj != null && obj.ContainsKey("service") && (string)obj["service"] == "LowSpecLLM"
                             && obj.ContainsKey("instance") && (string)obj["instance"] == _instance
-                            && obj.ContainsKey("version") && (string)obj["version"] == "0.5.0";
+                            && obj.ContainsKey("version") && (string)obj["version"] == "0.6.0";
                     }
                 }
             }
@@ -931,7 +931,7 @@ namespace LowSpecLLMDesktop
         {
             for (_port = 8090; _port <= 8099; _port++)
             {
-                Title = "LowSpecLLM 0.5 · " + _baseUrl;
+                Title = "LowSpecLLM 0.6 · " + _baseUrl;
                 var socket = new TcpListener(IPAddress.Loopback, _port);
                 try
                 {
