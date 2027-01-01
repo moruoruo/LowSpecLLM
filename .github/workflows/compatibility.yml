@@ -22,6 +22,32 @@ jobs:
           python-version: '3.13'
       - name: Regression tests
         run: python -X utf8 -B -m unittest discover -s tests
-      - name: Native download and inference
-        if: ${{ !cancelled() }}
-        run: python -X utf8 -B tools/native_smoke.py
+      - name: Build standalone Mac app and test loopback entry point
+        if: runner.os == 'macOS'
+        run: python desktop/package_macos.py --dest dist
+      - name: Mac packaged download and inference
+        if: runner.os == 'macOS'
+        run: |
+          app=dist/LowSpecLLM.app/Contents/Resources
+          SSL_CERT_FILE=/etc/ssl/cert.pem "$app/python/bin/python3.13" -I -B tools/native_smoke.py "$app"
+      - name: Windows package and native inference
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./desktop/build_desktop.ps1
+          $options = @()
+          $arch = 'x64'
+          if ($env:RUNNER_ARCH -eq 'ARM64') {
+            $options += '--arm64'
+            $arch = 'arm64'
+          }
+          python -X utf8 desktop/package.py --dest dist/LowSpecLLM --zip "dist/LowSpecLLM-win-$arch.zip" @options
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./dist/LowSpecLLM/python/python.exe -X utf8 -B tools/native_smoke.py dist/LowSpecLLM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LowSpecLLM-${{ matrix.os }}
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

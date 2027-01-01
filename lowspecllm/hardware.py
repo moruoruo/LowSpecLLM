@@ -336,7 +336,7 @@ def _probe_static_video_controllers() -> tuple[list[dict[str, Any]], list[dict[s
                     lname = name.lower()
                     if not name or any(
                         skip in lname
-                        for skip in ("basic display", "virtual", "parsec", "idd", "rdp", "oray", "todesk")
+                        for skip in ("basic display", "basic render", "virtual", "parsec", "idd", "rdp", "oray", "todesk")
                     ):
                         continue
                     if likely_integrated(name):

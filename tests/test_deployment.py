@@ -18,7 +18,7 @@ class LaunchPad(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.state = AppState(self.root)
         self.job = self.state.deployment
         server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.state))
