@@ -1,4 +1,8 @@
-# 0.5.0 验证范围
+# 测试记录
+
+[0.6 系列硬件边界、平台要求与复现方法](COMPATIBILITY.md) · [各平台原生运行日志](https://github.com/moruoruo/LowSpecLLM/actions/workflows/compatibility.yml)
+
+## 0.5.0 历史验证范围
 
 | 级别 | 环境与结果 |
 |---|---|

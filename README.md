@@ -4,7 +4,9 @@
 
 **[下载 Windows x64 安装程序](https://github.com/moruoruo/LowSpecLLM/releases/latest/download/LowSpecLLM-Setup-x64.exe)**　·　[轻量便携版](https://github.com/moruoruo/LowSpecLLM/releases/latest/download/LowSpecLLM-Lite-x64.zip)　·　[完整发布与校验值](https://github.com/moruoruo/LowSpecLLM/releases/latest)
 
-[跨平台试用版与测试范围](docs/COMPATIBILITY.md) · 上面的稳定版下载仍适用于 Windows x64。
+[Windows ARM64](https://github.com/moruoruo/LowSpecLLM/releases/latest/download/LowSpecLLM-win-arm64.zip) · [Mac 苹果芯片](https://github.com/moruoruo/LowSpecLLM/releases/latest/download/LowSpecLLM-macos-arm64.zip) · [Mac Intel](https://github.com/moruoruo/LowSpecLLM/releases/latest/download/LowSpecLLM-macos-x64.zip) · [硬件兼容性与验证说明](docs/COMPATIBILITY.md)
+
+打开 Mac 的「关于本机」，显示 Apple M 系列芯片就选苹果芯片包，显示 Intel 处理器就选 Intel 包。Mac 版需要 macOS 13.3 或更新版本，使用临时签名，未经 Apple 公证，系统可能拦截。Windows 可在「设置 → 系统 → 系统信息」中查看系统类型。ARM64 电脑请选 ARM64 便携包。
 
 A lightweight Windows and macOS launcher for local GGUF models. It checks available memory, compares five model sizes, resumes interrupted downloads, verifies files, and starts a local chat server. The interface is in Simplified Chinese.
 

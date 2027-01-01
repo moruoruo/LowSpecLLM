@@ -1,4 +1,4 @@
-"""Build a portable x64 tree with pinned assets and no developer configuration."""
+"""Build a portable Windows tree with pinned assets and no developer configuration."""
 import argparse
 from pathlib import Path
 import shutil
@@ -27,7 +27,7 @@ def build(dest, cache, offline, include_cpu=False, arm64=False):
         raise ValueError('Build the WPF launcher first.')
     dest.mkdir(parents=True, exist_ok=False)
     for pattern in ("README.md", "LICENSE", "pyproject.toml", "Start-LowSpecLLM.bat",
-                    "LowSpecLLM-Desktop.exe", "desktop/*.ps1", "desktop/*.cs", "desktop/*.nsi", "desktop/*.py",
+                    "LowSpecLLM-Desktop.exe", "desktop/*.ps1", "desktop/*.cs", "desktop/*.swift", "desktop/*.nsi", "desktop/*.py",
                     "lowspecllm/*.py", "lowspecllm/*.ps1", "lowspecllm/static/*.html",
                     "recipes/*.json", "tests/*.py", "tools/*.py", "docs/BUILD.md", "docs/TESTING.md", "docs/COMPATIBILITY.md", "docs/launcher.png", "docs/licenses/*"):
         for src in ROOT.glob(pattern):
