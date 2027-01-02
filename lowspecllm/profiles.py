@@ -183,6 +183,15 @@ def configure_mac_backend(plan: dict, backend: str, *, probe: bool = True):
     if plan["tier_mode"] == "overflow":
         return
     args = plan["argv"]
+    # On macOS 15.3 arm64 the same Q4_K_M prompt produced repeated 8s at
+    # ubatch >= 32 but correct answers at 1, 8 and 16. Limit prefill only,
+    # keeping the context, logical batch and newer Mac defaults unchanged.
+    if "-ub" in args:
+        from .macos import native_arch
+        major = platform.mac_ver()[0].split(".")[0]
+        if major.isdigit() and int(major) < 26 and native_arch() == "arm64":
+            idx = args.index("-ub") + 1
+            args[idx] = str(min(int(args[idx]), 16))
     if backend == "cpu":
         args[args.index("-ngl") + 1] = "0"
         args.extend(["--device", "none"])

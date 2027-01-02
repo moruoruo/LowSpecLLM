@@ -56,7 +56,7 @@ def smoke(root, expected=None, offline=False):
         answer = api('/v1/chat/completions', dict(model='local-model', temperature=0, max_tokens=64,
             messages=[dict(role='user', content='请只输出数字，2加3等于多少？')]))['choices'][0]['message']['content']
         print('Native inference', native, label, status['engine'], answer, flush=True)
-        assert '5' in answer
+        assert answer.strip() == '5', repr(answer)
         assert api('/api/backend/stop', {})['stopped']
         assert not state.supervisor.running() and api('/api/deploy')['phase'] == 'idle'
         return status

@@ -36,6 +36,21 @@ class Coverage(unittest.TestCase):
         self.assertEqual(plan["simulation"]["host_memory_budget"], 4096)
         self.assertEqual(plan["tier_mode"], "metal_shared")
 
+    def test_mac_prefill_preserves_context_and_smaller_batches(self):
+        for version, arch, initial, expected in [
+            ("15.3.2", "arm64", "128", "16"), ("14.6", "arm64", "512", "16"),
+            ("15.4", "arm64", "8", "8"), ("26.5.1", "arm64", "128", "128"),
+            ("15.3.2", "x86_64", "128", "128"), ("", "arm64", "128", "128")
+        ]:
+            for backend in ("cpu", "metal"):
+                args = ["llama-server", "-c", "4096", "-b", "512", "-ub", initial, "-ngl", "0"]
+                plan = dict(tier_mode="cpu", argv=args, simulation={})
+                with self.subTest(version=version, arch=arch, backend=backend, initial=initial), \
+                     patch("platform.mac_ver", return_value=(version, (), "")), \
+                     patch("lowspecllm.macos.native_arch", return_value=arch):
+                    configure_mac_backend(plan, backend, probe=False)
+                    self.assertEqual(args[1:7], ["-c", "4096", "-b", "512", "-ub", expected])
+
     def test_missing_metal_or_overflow(self):
         plan = dict(tier_mode="cpu", argv=["llama-server", "-ngl", "0"])
         with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="no devices")):
