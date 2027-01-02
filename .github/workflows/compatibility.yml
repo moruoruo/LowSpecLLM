@@ -1,8 +1,8 @@
-name: Native compatibility
+name: Native compatibility and release
 on:
-  workflow_dispatch:
   push:
-    branches: [hardware-compatibility, release-0.6.0]
+    branches: ['**']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -11,72 +11,84 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-2025, profile: cpu}
-          - {os: windows-11-arm, profile: win-arm64}
-          - {os: macos-15, profile: mac-arm64}
-          - {os: macos-15-intel, profile: mac-x64}
-          - {os: macos-26, profile: mac-arm64}
-          - {os: macos-26-intel, profile: mac-x64}
+          - {os: windows-2025, profile: cpu, major: '0'}
+          - {os: windows-11-arm, profile: win-arm64, major: '0'}
+          - {os: macos-15-intel, profile: mac-x64, major: '15'}
+          - {os: macos-26-intel, profile: mac-x64, major: '26'}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      PROFILE: ${{ matrix.profile }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Regression and resource matrix
-        run: python -X utf8 -B -m unittest discover -s tests
-      - name: Mac native build, unzip, entry point, online and offline inference
-        if: runner.os == 'macOS'
-        run: |
-          set -eu
-          if [[ "$PROFILE" == mac-arm64 ]]; then
-            test "$(uname -m)" = arm64
-            test "$(sysctl -n hw.optional.arm64)" = 1
-          else
-            test "$(uname -m)" = x86_64
-          fi
-          python desktop/package_macos.py --dest dist
-          ditto -x -k dist/*.zip unpacked
-          app=unpacked/LowSpecLLM.app
-          codesign --verify "$app"
-          "$app/Contents/MacOS/LowSpecLLM" --self-test
-          res="$app/Contents/Resources"
-          SSL_CERT_FILE=/etc/ssl/cert.pem "$res/python/bin/python3.13" -I -B tools/native_smoke.py "$res" "$PROFILE"
-      - name: Windows native build, unzip, online and offline inference
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          ./desktop/build_desktop.ps1
-          $options = @()
-          $file = 'LowSpecLLM-Lite-x64.zip'
-          if ($env:PROFILE -eq 'win-arm64') {
-            $options += '--arm64'
-            $file = 'LowSpecLLM-win-arm64.zip'
-          }
-          python -X utf8 desktop/package.py --dest dist/LowSpecLLM --zip "dist/$file" @options
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Expand-Archive -LiteralPath "dist/$file" -DestinationPath unpacked
-          ./unpacked/LowSpecLLM/python/python.exe -X utf8 -B tools/native_smoke.py unpacked/LowSpecLLM $env:PROFILE
+      - name: Native package, regression, online and offline inference
+        run: python -X utf8 -B .github/native.py ${{ matrix.profile }} ${{ matrix.major }} ${{ github.sha }}
       - uses: actions/upload-artifact@v4
         with:
-          name: LowSpecLLM-${{ matrix.os }}
-          path: dist/*.zip
+          name: tested-${{ matrix.os }}
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  apple:
+    name: Verify both CircleCI Apple Silicon jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github -p 'test_*.py'
+      - run: python3 -B .github/circle.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-apple
+          path: apple/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: 7
+
+  verify:
+    needs: [native, apple]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.assemble.outputs.tag }}
+      checksum: ${{ steps.assemble.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tested-*
+          path: incoming
+      - id: assemble
+        run: python3 -B .github/assemble.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: |
+            release/
+            notes.md
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
 
   publish:
-    # The maintainer stages and verifies the Windows installer, offline ZIP,
-    # Lite ZIP and test matrix in a draft tied to the exact release commit.
-    needs: native
-    if: github.repository == 'moruoruo/LowSpecLLM' && github.event_name == 'push' && github.ref == 'refs/heads/release-0.6.0' && needs.native.result == 'success'
+    needs: verify
+    if: github.repository == 'moruoruo/LowSpecLLM' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
+    concurrency:
+      group: lowspecllm-stable
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -86,10 +98,12 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: LowSpecLLM-*
-          path: tested
-      - name: Check all jobs and pinned files, then promote the verified draft
+          name: verified-release
+          path: delivery
+      - name: Verify digests and publish only a newer stable version
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python3 .github/promote.py
+          TAG: ${{ needs.verify.outputs.tag }}
+          CHECKSUM: ${{ needs.verify.outputs.checksum }}
+        run: python3 -B .github/publish.py

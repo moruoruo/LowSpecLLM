@@ -1,0 +1,31 @@
+version: 2.1
+jobs:
+  apple:
+    parameters:
+      image:
+        type: string
+      major:
+        type: string
+    macos:
+      xcode: << parameters.image >>
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Verify the current commit on native macOS << parameters.major >>
+          no_output_timeout: 12m
+          command: bash .circleci/native.sh "<< parameters.major >>"
+      - store_artifacts:
+          path: dist
+          destination: macos-<< parameters.major >>
+workflows:
+  apple-native:
+    jobs:
+      - apple:
+          name: apple-macos-15
+          image: "16.4.0"
+          major: "15"
+      - apple:
+          name: apple-macos-26
+          image: "26.6"
+          major: "26"
