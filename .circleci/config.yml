@@ -12,26 +12,16 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Verify the pinned 0.6.0 app on native macOS << parameters.major >>
+          name: Isolate CPU issue on native macOS << parameters.major >>
           no_output_timeout: 12m
           command: bash .circleci/native.sh "<< parameters.major >>"
-      - store_artifacts:
-          path: native-macos-<< parameters.major >>
-          destination: macos-<< parameters.major >>
 workflows:
-  native-060:
+  diagnostic-only:
     jobs:
       - apple:
-          name: apple-macos-15
+          name: diagnose-macos-15
           image: "16.4.0"
           major: "15"
-          filters:
-            branches:
-              only: ci/apple-silicon-060
-      - apple:
-          name: apple-macos-26
-          image: "26.6"
-          major: "26"
           filters:
             branches:
               only: ci/apple-silicon-060
