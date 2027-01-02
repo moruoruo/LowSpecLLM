@@ -18,7 +18,7 @@ class LaunchPad(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.state = AppState(self.root)
         self.job = self.state.deployment
         server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.state))
@@ -113,21 +113,27 @@ class LaunchPad(unittest.TestCase):
             self.assertEqual(self.state.active_model_id, "qwen8")
             self.assertEqual(self.state.guard.snapshot()["in_flight"], 1)
 
+    def test_metal_fallback_reuses_native_mac_bundle(self):
+        self.check_fallback("metal", "mac-arm64", "mac-arm64")
+
     def test_vulkan_fallback_and_restart(self):
+        self.check_fallback("vulkan", "vulkan", "cpu")
+
+    def check_fallback(self, compute, profile, fallback):
         sup = Mock()
         sup.stop.return_value = dict(stopped=True)
         sup.running.side_effect = lambda: self.state.active_model_id == "qwen05"
         sup.status.return_value = dict(managed_process_running=True, upstream_healthy=True)
         self.state.supervisor = sup
-        with patch.object(self.job, "plans", return_value={"plans":[dict(self.plan, engine="vulkan")]}), \
+        with patch.object(self.job, "plans", return_value={"plans":[dict(self.plan, engine=compute, runtime_profile=profile)]}), \
              patch("lowspecllm.deployment.Installer") as installer, \
-             patch.object(self.state, "launch", side_effect=[ValueError("Vulkan"), self.launch]):
+             patch.object(self.state, "launch", side_effect=[ValueError(compute), self.launch]):
             installer.return_value.status = dict(phase="ready", total=34, **self.files)
             self.call("deploy", {"id":"qwen05"}, 202)
             result = self.finish("ready")
             self.assertEqual(result["downloaded"], 34)
             self.assertEqual(result["engine"], "cpu")
-            self.assertEqual([call.args[0] for call in installer.return_value.begin.call_args_list], ["vulkan","cpu"])
+            self.assertEqual([call.args[0] for call in installer.return_value.begin.call_args_list], [profile, fallback])
             self.assertEqual(AppState(self.root).config.get_all()["last_model_id"], "qwen05")
             self.assertEqual(self.call("deploy", {"id":"qwen05"}, 202)["phase"], "ready")
             self.call("backend/stop", {})

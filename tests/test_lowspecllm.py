@@ -98,8 +98,13 @@ def _write_synthetic_moe_gguf_with_tensors(path: Path) -> None:
 class LowSpecLLMComprehensiveTests(unittest.TestCase):
     def test_01_real_hardware_squeeze_audit_and_fast_telemetry(self) -> None:
         audit = run_squeeze_audit()
-        self.assertGreaterEqual(audit["squeeze_score"], 20)
-        self.assertLessEqual(audit["squeeze_score"], 100)
+        if audit["os"].startswith("macOS"):
+            self.assertIsNone(audit["squeeze_score"])
+            self.assertEqual(audit["memory"]["commit_source"], "ram_estimate")
+            self.assertEqual(audit["memory"]["avail_commit_mib"], audit["memory"]["avail_ram_mib"])
+        else:
+            self.assertGreaterEqual(audit["squeeze_score"], 20)
+            self.assertLessEqual(audit["squeeze_score"], 100)
         self.assertGreater(audit["memory"]["total_ram_mib"], 1024)
 
         t0 = time.perf_counter()

@@ -174,7 +174,8 @@ def format_commands(args, model):
         return "需要 Strata 控制服务与转换后的模型。", ""
     def quote(token):
         return "'" + str(token).replace("'", "''") + "'"
-    ps = "& " + " ".join(map(quote, args))
+    import shlex
+    ps = shlex.join(args) if os.name != "nt" else "& " + " ".join(map(quote, args))
     slug = re.sub("[^a-z0-9-]", "-", str(model.get("name", "local")).lower())[:32]
     swap = list(args)
     if "--port" in swap:

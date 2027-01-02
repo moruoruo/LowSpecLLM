@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lowspecllm"
-version = "0.5.0"
-description = "System-level VRAM/RAM squeeze doctor, dynamic memory-tier autopilot, and quantized-model productivity gateway for 4GB-12GB VRAM Windows PCs."
+version = "0.6.0"
+description = "Hardware-aware local GGUF model launcher and downloader for Windows and macOS."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
