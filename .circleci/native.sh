@@ -46,9 +46,14 @@ sys.path.insert(0,str(pathlib.Path(sys.argv[1]).resolve()))
 from lowspecllm import profiles, starter
 original=profiles.configure_mac_backend
 def configure(plan,backend,**kwargs):
-    original(plan,backend,**kwargs)
+    import os
+    os.environ.pop('GGML_CPU_DISABLE_FUSION',None)
+    if mode=="nofusion": os.environ["GGML_CPU_DISABLE_FUSION"]="1"
+    original(plan,"metal" if mode=="metal" else backend,**kwargs)
     args=plan["argv"]
-    if mode=="fa-off":
+    if mode in ["metal","nofusion"]: pass
+    elif mode.startswith("ub"): args[args.index("-ub")+1]=mode[2:]
+    elif mode=="fa-off":
         args[args.index("-fa")+1]="off"
         for arg in ["-ctk","-ctv"]: args[args.index(arg)+1]="f16"
     elif mode=="single":
@@ -57,14 +62,14 @@ def configure(plan,backend,**kwargs):
     print("DIAG",mode,backend,args[3:],flush=True)
 profiles.configure_mac_backend=configure
 source=pathlib.Path("tools/native_smoke.py").read_text()
-source=source.replace("assert '5' in answer","print('LOG',state.supervisor.status(state.upstream_url)['log_tail'][-3:])\n        assert '5' in answer")
+source=source.replace("assert '5' in answer","print('LOG',state.supervisor.status(state.upstream_url)['log_tail'][-4:])\n        assert '5' in answer")
 source=source.replace("if not offline:\n            assert deploy", "if not offline:\n            assert deploy")
 source=source.replace("if native == 'mac-arm64':", "if False: # CPU isolation only")
 exec(compile(source,'diagnose','exec'),scope:={'__name__':'diag'})
 failed=[]
 with tempfile.TemporaryDirectory() as tmp:
     root=pathlib.Path(tmp)
-    for i,mode in enumerate(['default','default','--no-repack','fa-off','--no-op-offload','single','--no-repack --no-op-offload','default']):
+    for i,mode in enumerate(['ub16','ub1','ub32','nofusion','--no-mmap','--no-kv-offload','metal','ub8','ub16']):
         try: scope['smoke'](root,'mac-arm64',offline=i!=0)
         except Exception as exc:
             print('FAIL',mode,str(exc)[-200:],flush=True)
